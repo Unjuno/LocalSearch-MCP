@@ -13,6 +13,14 @@ release. Review gates must not be reported as passed without evidence.
 | P1 | Agent answer evaluation | Independent answer correctness, citation entailment, unsupported-claim rate and abstention; test within the actual deployed MCP workflow, not just URL rank |
 | P2 | Release | Owner-approved license, security reporting channel, versioned artifacts and reproducibility instructions; communicate verified capabilities and limits before outreach |
 
+## Development policy / 開発方針
+
+[Revision 2.0](requirements.md) · [日本語](requirements.ja.md) · [Phase 0](phase-0.md) · [測定記録](phase-0.ja.md)
+
+The table above tracks release review. Revision 2.0 sets development priorities
+and the evidence needed for each decision. The Phase 0 pilot leaves the live
+phone-only and supported-answer gates open.
+
 ## Measurements
 
 See [retrieval, catalog and concurrency results](performance.md).

@@ -8,6 +8,15 @@ run setup, and start an independent search instance. An agent can follow
 does not grant a license to use, modify or redistribute this source. This is not
 a formal OSS release.
 
+## Development policy
+
+[Product requirements, Revision 2.0](docs/requirements.md) prioritize
+phone-only Sites installation, evidence quality and tokens per supported
+correct answer. See the [Phase 0 measurements](docs/phase-0.md) for the
+first comparison with RustXNG, its limits and the criteria for considering
+an existing search backend. Phone-only deployment and end-to-end token
+savings still need validation.
+
 ## Quick start: local machine
 
 Requires Node.js 24+, npm, SQLite FTS5 (Node's built-in SQLite is used), and
