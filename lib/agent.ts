@@ -218,7 +218,9 @@ export async function forAgent(
             }
           : await loaded();
       if (p.sparse_text) return { rank, status: "sparse" };
-      const span = selectEvidence(p.text, result.query, p.title);
+      const manual = env.WEB_STRATEGY === "adaptive" &&
+        item.providers.some(({engine})=>engine==="directory");
+      const span = selectEvidence(p.text, result.query, p.title, manual);
       if (!span || span.quote !== p.text.slice(span.start, span.end))
         return { rank, status: "no_passage" };
       const evidence = {

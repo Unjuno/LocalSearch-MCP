@@ -49,23 +49,33 @@ const noise =
   /\b(?:later|following|next) (?:section|chapter)s?\b|help improve|edit this page|report a problem|view this page on|skip to (?:main )?content|accept all cookies|cookie (?:settings|preferences)|all rights reserved|本文へ移動|サイト内検索|クッキーの設定|パンくず|ホーム\s*[>›]/i;
 const fact =
   /\b(?:is|are|allows?|requires?|means?|returns?|contains?|provides?|creates?|must|uses?|supports?)\b|(?:する|した|でき|ます|です|とは|である|必要|可能|場合)|\d+(?:\.\d+)?\s*(?:%|円|年|月|日|時|分|kg|ms)/iu;
+// Manuals often put the identifier and its purpose on the same line. Prefer
+// a definition over incidental usage for short purpose questions only.
+function purposeBonus(quote: string) {
+  if (/[\n\r].*[\n\r]/.test(quote) || /[?？]/.test(quote)) return 0;
+  if (/(?:^[\w.:-]+|^name\s+[\w.:-]+)\s+[-–—]\s+[\p{L}]/iu.test(quote)) return .63;
+  if (/\b(?:this (?:module|package|command)|[\w.]+)\s+(?:provides?|implements?|displays?|shows?|defines?|returns?|creates?|converts?)\b|(?:は|を).{2,80}(?:提供|表示|操作|処理|扱|定義)/iu.test(quote)) return .42;
+  return 0;
+}
 export function selectEvidence(
   text: string,
   query: string,
   pageTitle = "",
+  manual = false,
 ): EvidenceSpan | null {
   // Bound the expensive sentence-level pass while retaining original offsets.
   // Sliding windows include the document lead and late matching paragraphs.
   const intent = answerIntent(query);
+  const purpose = manual && /^(?:what (?:does|is|are)|describe) |とは|は何|の役割|の機能|何を/i.test(query);
   if (text.length > 12000) {
     let best: EvidenceSpan | null = null;
     let score = -1;
     for (const w of contexts(text, query)) {
-      const span = selectEvidence(w.text, query, pageTitle);
+      const span = selectEvidence(w.text, query, pageTitle, manual);
       if (!span) continue;
       const direct = support(intent, fold(span.quote)).direct;
       const value =
-        span.coverage + Number(direct) - span.quote.length * 0.00035;
+        span.coverage + (purpose ? purposeBonus(span.quote) : 0) + Number(direct) - span.quote.length * 0.00035;
       if (value > score) {
         score = value;
         best = {
@@ -133,6 +143,11 @@ export function selectEvidence(
     // HTML extraction can leave spaces around a qualifier. Preserve the
     // original string and its UTF-16 offsets for every citation.
     const lex = new Set(n.match(words) ?? []);
+    if (purpose) {
+      for (const compound of [...lex]) {
+        if (compound.includes("-")) for (const token of compound.split("-")) lex.add(token);
+      }
+    }
     if (intent.symbol && !lex.has(intent.symbol)) {
       const compact = n.replace(/(?<=\w)\s+\.\s*(?=[a-z_])/gu, ".");
       if (compact.match(words)?.includes(intent.symbol)) lex.add(intent.symbol);
@@ -205,7 +220,7 @@ export function selectEvidence(
     if (!signal.enough || !signal.topics) return;
     const start = a + raw.indexOf(quote);
     const score =
-      coverage +
+      coverage + (purpose ? purposeBonus(quote) : 0) +
       0.4 * Number(signal.direct) +
       0.12 * Number(signal.flags) -
       0.41 * Number(/[?？]/u.test(n)) +

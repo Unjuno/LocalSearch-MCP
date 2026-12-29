@@ -1,6 +1,8 @@
 name: Paired public Web pilot
 on:
   workflow_dispatch:
+  push:
+    branches: ['pilot/adaptive-web-02']
 permissions:
   contents: read
 concurrency:
@@ -29,4 +31,4 @@ jobs:
           grep -m1 "^model name" /proc/cpuinfo || true
           grep -m1 "^cpu MHz" /proc/cpuinfo || true
       - name: Compare verified upstream inputs and print aggregates only
-        run: python -B benchmarks/paired_web.py --public-web
+        run: python -B benchmarks/paired_web.py --public-web --adaptive
