@@ -16,7 +16,7 @@ connections. No production configuration or personal data was used.
 | Web evidence pipeline | Mock public provider, DNS, robots and page responses; search, extract and quote/hash match, no network |
 | Local outbound guard | Default Web disabled; rejection tests for private IPs, HTTP and custom ports |
 | Live Sites, live plugin and Web provider | Not tested; approval required for any live Site changes. Provider terms/availability and real D1 migration need verification |
-| Performance | No new retrieval-accuracy benchmark. Starter catalog is small; no production score attributed to this release |
+| Performance | See [local retrieval, catalog and mock-provider measurements](performance.md). No production score attributed to this release |
 
 This is a review version, without a final license. Do not infer live availability
 or complete security from the development checks.

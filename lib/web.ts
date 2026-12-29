@@ -1,3 +1,4 @@
+import { searchPayloads, waitForWider } from "./inflight";
 import { claim } from "./single-flight";
 import { directorySearch } from "./directory";
 import { referenceSearch } from "./references";
@@ -749,20 +750,29 @@ export async function searchWeb(
   let flight: Awaited<ReturnType<typeof claim>> | undefined;
   try {
   if (args.fresh !== true) {
-    const options = [{ slots, key, refine: false }];
-    if(limit<10) options.push({...await cacheKey(q,10),refine:false});
+    // A wider request follows exactly the same provider/ranking path.
+    // Preserve the caller's smaller limit in both the response and storage.
+    const wider = await Promise.all(Array.from({length: 10 - limit}, (_, i) =>
+      cacheKey(q, 10 - i)));
+    const sizes = [{slots, key}, ...wider].map(x => ({ ...x, refine: false }));
+    const fallbacks: typeof sizes = [];
+    let joinedWider = false;
     // Reuse only actual results of the same public query. Never relax ownership,
     // category, filters or explicit freshness. Research still reads the pages.
     if(mode==="research" && !plan.freshness && plan.intent!=="news")
-      options.push({...await cacheKey(q,10,"balanced"),refine:false});
+      fallbacks.push({...await cacheKey(q,10,"balanced"),refine:false});
     // A narrower query may reuse the same owner's exact base search.
     // Do not extend expiry, mix fresh and cached records, or serve empty slices.
     if (parsed.text !== q)
-      options.push({ ...(await cacheKey(parsed.text, 10)), refine: true });
+      fallbacks.push({ ...(await cacheKey(parsed.text, 10)), refine: true });
     for(let pass=0;pass<2;pass++){
-    if(pass===1) flight=await claim(env.DB,key);
-    for (const option of (pass===0?options:options.slice(0,1))) {
-      const prev = await env.DB.prepare(
+    if (pass === 1) {
+      flight = await claim(env.DB, key);
+      if (flight.release) joinedWider = await waitForWider(env.DB, wider, start);
+    }
+    const payloads = await searchPayloads(env.DB, sizes);
+    for (const option of (pass === 0 ? [...sizes, ...fallbacks] : sizes)) {
+      const prev = sizes.includes(option) ? payloads.get(option.key) : await env.DB.prepare(
         "SELECT payload FROM web_cache WHERE slot IN (?,?,?,?,?,?,?,?) AND key=? AND expires>? LIMIT 1",
       )
         .bind(...option.slots, option.key, Date.now())
@@ -809,7 +819,7 @@ export async function searchWeb(
         cache_hit: true,
         cache_source_mode:data.search_mode,
         search_mode:mode,
-        coalesced:!!flight?.joined,
+        coalesced:joinedWider || !!flight?.joined,
         page_budget_exhausted: pageExhausted,
         external_requests: 0,
         latency_ms: Date.now() - start,

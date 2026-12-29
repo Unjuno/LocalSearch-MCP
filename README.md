@@ -62,7 +62,13 @@ The repository does not contain a Site ID or a deployment credential.
   first local search or index status request. Repeated initialization is safe.
 - A 36-entry original navigation catalog is bundled at build time. These are
   unverified descriptive URL labels, not page texts or a full Web index.
-- `search_local` searches registered text without any network use.
+- `search_local` searches registered text without any network use. It ranks
+  with FTS5 and selects a dense passage within 190 UTF-16 code units.
+  Use `read_document` and slice its body from `snippet_start` (inclusive)
+  to `snippet_end` (exclusive) to recover the original excerpt without added
+  ellipses. Coverage measures query-term overlap. Check context before citing.
+  Natural questions can omit incidental body-only matches. Try a short
+  keyword search when exploring partial matches.
 - `search_catalog` searches the URL/title index without any network use.
 - `admin_index_document` imports text the owner authorizes. `read_document`
   retrieves the registered body and source.
@@ -77,6 +83,11 @@ The total catalog limit is 2,000 entries; input file maximum is 1 MiB.
 Do not embed private material; custom catalog entries are compiled into the
 bundle. The standard build uses only the starter list; `--empty-catalog`
 builds without catalog records. Use `admin_index_document` for private text.
+
+## Measurements
+
+[Performance and tradeoffs](docs/performance.md) covers local retrieval,
+catalog latency and concurrent Web demands, including how to repeat the runs.
 
 ## Tests
 

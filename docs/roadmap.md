@@ -13,7 +13,11 @@ release. Review gates must not be reported as passed without evidence.
 | P1 | Agent answer evaluation | Independent answer correctness, citation entailment, unsupported-claim rate and abstention; test within the actual deployed MCP workflow, not just URL rank |
 | P2 | Release | Owner-approved license, security reporting channel, versioned artifacts and reproducibility instructions; communicate verified capabilities and limits before outreach |
 
-## Current initial navigation experiment
+## Measurements
+
+See [retrieval, catalog and concurrency results](performance.md).
+
+### Initial navigation experiment
 
 A synthetic 24-query development smoke test uses known entries in the 36-row
 starter catalog. It was written before modifying the ranker and is public.

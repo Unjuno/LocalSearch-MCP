@@ -14,8 +14,7 @@ export function openDatabase(path) {
     } else if(user_version!==1) throw Error("Unsupported schema version");
     db.exec("COMMIT");
   } catch(e){db.exec("ROLLBACK");db.close();throw e}
-  function prepared(sql, args=[]) {
-    const stmt=db.prepare(sql);
+  function prepared(sql, args=[], stmt=db.prepare(sql)) {
     const execute=()=>{
       if(stmt.columns().length){
         const results=stmt.all(...args);
@@ -25,7 +24,7 @@ export function openDatabase(path) {
       return {success:true,results:[],meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}};
     };
     return {
-      bind:(...newArgs)=>prepared(sql,newArgs),
+      bind:(...newArgs)=>prepared(sql,newArgs,stmt),
       all:async()=>execute(),
       run:async()=>execute(),
       first:async(col)=>{const r=stmt.get(...args);return r===undefined?null:col===undefined?r:r[col]??null},

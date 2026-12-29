@@ -1,3 +1,4 @@
+import { localPassage, localPlan } from "./local-ranking";
 // The index stores pre-tokenized text. The original is kept separately for citation.
 const jp = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]/u;
 const words =
@@ -163,27 +164,27 @@ export async function local(
   terms: string[],
   limit: number,
   mine: boolean,
+  query = "",
 ) {
+  const plan = localPlan(terms, query);
+  // Use the same top-ten candidate pool at every requested limit so that
+  // filtering an incidental first hit still allows a lower-ranked match.
+  const pool = plan.question && plan.anchors.size >= 3 ? 10 : limit;
   const sql =
     "SELECT d.id,d.title,d.source,d.stamp,d.owner=? AS guide,d.body,-bm25(postings,3.0,1.0) AS score FROM postings JOIN docs d ON d.id=postings.rowid WHERE postings MATCH ? AND d.owner IN (?,?) ORDER BY score DESC,d.id LIMIT ?";
   const rows = await db
     .prepare(sql)
-    .bind(guideOwner, match(terms), owner, mine ? owner : guideOwner, limit)
+    .bind(guideOwner, match(plan.query), owner, mine ? owner : guideOwner, pool)
     .all<Row>();
-  return rows.results.map((d) => {
+  const hits = [];
+  for (const d of rows.results) {
     const { body, ...rest } = d;
-    const full = normalize(d.title + " " + body);
-    const seen = new Set(tokens(full));
-    const coverage = terms.filter((t) => seen.has(t)).length / terms.length;
-    const haystack = normalize(body);
-    const pos = terms.map((t) => haystack.indexOf(t)).filter((i) => i >= 0);
-    const from = pos.length ? Math.max(0, Math.min(...pos) - 45) : 0;
-    const snippet =
-      (from ? "…" : "") +
-      body.slice(from, from + 190) +
-      (body.length > from + 190 ? "…" : "");
-    return { ...rest, snippet, coverage, kind: "local" };
-  });
+    const { incidental, ...passage } = localPassage(body, normalize(d.title), plan);
+    if (incidental) continue;
+    hits.push({ ...rest, ...passage, kind: "local" });
+    if (hits.length === limit) break;
+  }
+  return hits;
 }
 export async function wikipedia(
   q: string,
@@ -248,7 +249,7 @@ export async function search(
     limit > 10
   )
     throw new Input("取得件数は1〜10件にしてください。");
-  const hits = await local(db, owner, terms, limit, args.mine === true);
+  const hits = await local(db, owner, terms, limit, args.mine === true, q);
   const sufficient = hits.some((h) => h.coverage >= 0.75);
   const external_requests = allow && !sufficient ? 1 : 0;
   let external: Awaited<ReturnType<typeof wikipedia>> = [],
