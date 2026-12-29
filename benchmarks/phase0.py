@@ -51,7 +51,7 @@ def read(child):
 
 
 @contextlib.contextmanager
-def mcp(root, arm, web=True):
+def mcp(root, arm, web=True, *, reconnect=False):
     with tempfile.TemporaryDirectory() as tmp:
         env = {"HOME": tmp}
         if arm == "local":
@@ -96,6 +96,8 @@ def mcp(root, arm, web=True):
                         {"Authorization": "Bearer " + auth, "Content-Type": "application/json"},
                     )
                     raw = conn.getresponse().read()
+                    if reconnect:  # Another engine may outlast the HTTP keep-alive timer.
+                        conn.close()
                     if notify:
                         return
                     result = json.loads(raw)
