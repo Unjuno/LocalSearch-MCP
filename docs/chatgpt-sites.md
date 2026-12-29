@@ -85,6 +85,12 @@ planning and some quota details are omitted. Check partial status, failures,
 retry times, `agent.evidence` and the original context before answering.
 Use full mode for clients that require structured output.
 
+## Optional compact output
+
+Before deploying the new private Site, set the non-secret environment variable `MCP_PROFILE=compact`. The read-only tool set matches lean. Omit the variable to restore the default interface on the next deployment. Never copy an existing Site identity or storage. The separate adaptive search pilot is described in [the evaluation](adaptive.md).
+
+Decode JSON as for lean. For a packed response use `expandCompact(toolName, data)` from [compact.ts](../lib/compact.ts) to recover the lean object. Without `compact_version` use the decoded object directly. Keep the original attribution, restrictions, untrusted-data warning and verification steps. Follow [results and limitations](adaptive.md) when interpreting the measurements.
+
 ## Verification status
 
 The [P0 follow-up](p0-results.md) records a live owner-private installation,

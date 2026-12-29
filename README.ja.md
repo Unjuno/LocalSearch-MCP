@@ -54,6 +54,10 @@ MCPは127.0.0.1のみで待ち受け、CLIはトークンを自動で読み込�
 新規Sitesではデプロイ前に環境変数 `MCP_PROFILE=lean` を設定します。既定の20ツールは維持します。
 [軽量版のツールと返却形式](docs/chatgpt-sites.md#lean-profile)も参照してください。
 
+新しい本人限定Sitesでは `MCP_PROFILE=compact` で軽量版の応答を可逆圧縮できます。
+ローカルで公開Web検索と併用するには `npm start -- --web --compact` を使います。
+mainの順位付けは維持しました。[実測結果と実験ブランチ](docs/adaptive.ja.md)を参照してください。
+
 ## 初期索引と検索
 
 - 初期文書6件はこのプロジェクト独自の案内です。最初の文書検索や件数確認時にFTS5へ登録します。

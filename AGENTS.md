@@ -31,6 +31,8 @@ Zero-PC concerns where the service runs. Accept any client device. Never ask abo
 
 For read-only clients, the optional lean profile exposes four local tools and adds four Web tools when enabled. Local flags are `--lean` and optionally `--web`. Set `MCP_PROFILE=lean` on the new Site before deployment to choose it. The default full interface remains available. Use the full profile for management or saved investigations.
 
+For compact output set `MCP_PROFILE=compact` in a new Site or use `--compact` locally. Confirm the response format and provider diagnostics through actual gateway calls. Read [the evaluation](docs/adaptive.md) before making performance claims. Adaptive routing remains a separate experiment. Never count a directory label as verified evidence.
+
 ## Acceptance
 - Local test: authenticated JSON-RPC requests, unauthenticated rejection, starter search, test document persistence across restart, and no unexpected network.
 - Sites: mock platform identity and D1 tests are development checks only. Live success also requires private deployment, actual platform authentication, migration, MCP plugin connection and real tool results.

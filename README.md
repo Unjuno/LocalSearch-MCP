@@ -74,6 +74,8 @@ explicitly, use `npm start -- --web --lean`. For a new private Site set
 `MCP_PROFILE=lean` before deploying. See [tools and response format](docs/chatgpt-sites.md#lean-profile).
 The default 20-tool interface is unchanged.
 
+Set `MCP_PROFILE=compact` on a new private Site for reversible compression of lean results. Locally use `npm start -- --web --compact` for public search. Ranking is unchanged on main. See [the measured comparison and experimental search branch](docs/adaptive.md).
+
 ## Initial index and operation
 
 - Six original bilingual project guides are indexed using SQLite FTS5 on the
