@@ -1,2 +1,9 @@
 import type { Entry } from "./publisher";
-export function directorySearch(query: string): Entry[] { return []; }
+import { docCandidates } from "./doc-candidates";
+import { jaAuthorities } from "./ja-authority";
+
+export function directorySearch(query: string): Entry[] {
+  const entries = [...jaAuthorities(query), ...docCandidates(query)];
+  return entries.sort((a,b)=>b.weight-a.weight)
+    .filter((entry,i,all)=>all.findIndex(x=>x.source===entry.source)===i).slice(0,4);
+}

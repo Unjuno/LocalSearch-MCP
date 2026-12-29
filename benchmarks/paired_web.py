@@ -166,14 +166,14 @@ def search(call, arm, query):
     return capture["start"], row, urls, p.payload(capture["raw"])
 
 
-def survey(rust, questions, score):
+def survey(rust, questions, score, adaptive=False):
     arms = ("local", "rust")
     rows = {a: [] for a in arms}
     meters = {a: Counter() for a in arms}
     engines = {a: defaultdict(Counter) for a in arms}
     gaps, result = [], {}
     with (
-        p.mcp(p.ROOT, "local", reconnect=True) as left,
+        p.mcp(p.ROOT, "local", reconnect=True, adaptive=adaptive) as left,
         p.mcp(rust, "rust") as right,
         ThreadPoolExecutor(max_workers=2) as workers,
     ):
@@ -215,7 +215,8 @@ def survey(rust, questions, score):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--public-web", action="store_true", required=True)
-    parser.parse_args()
+    parser.add_argument("--adaptive", action="store_true")
+    options = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Requires Linux x86-64")
     if not (p.ROOT / "dist/index.js").is_file():
@@ -225,7 +226,8 @@ def main():
         p.load()
         print("Preflight HTTPS:", p.js(preflight()), flush=True)
         print("Started UTC:", datetime.now(timezone.utc).isoformat(), flush=True)
-        result = survey(rust, questions, scorer)
+        result = survey(rust, questions, scorer, options.adaptive)
+        result["adaptive_lean"] = options.adaptive
         print("Completed UTC:", datetime.now(timezone.utc).isoformat(), flush=True)
         print(p.js(result))
 

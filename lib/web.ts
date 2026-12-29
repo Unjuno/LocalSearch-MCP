@@ -68,8 +68,8 @@ export const engines = {
     monthly: GENERAL_MAX,
     interval: ORIGIN_GAP,
   },
-  bibliography: { label: "Disabled", link: inventoryCredit, scope: "catalog", license: "No data", monthly: 0, interval: 0 },
-  directory: { label: "Disabled", link: inventoryCredit, scope: "catalog", license: "No data", monthly: 0, interval: 0 },
+  bibliography: { label: "Public identifier links", link: inventoryCredit, scope: "catalog", license: "Navigation metadata only", monthly: 0, interval: 0 },
+  directory: { label: "Publisher directory", link: inventoryCredit, scope: "catalog", license: "Navigation metadata only", monthly: 0, interval: 0 },
   inventory: { label: "Local URL catalog", link: "", scope: "catalog", license: "Owner-supplied metadata", monthly: 0, interval: 0 },
   mwmbl: {
     label: "Mwmbl",
@@ -282,7 +282,7 @@ export function fuse(
         if (["inventory","directory","bibliography","wikipedia"].includes(engine) &&
             h.source.startsWith("https:") && new URL(h.source).hostname===new URL(old.source).hostname) {
           old.source=h.source;
-          if(h.title) old.title=h.title;
+          if(h.title && engine!=="bibliography" && engine!=="directory") old.title=h.title;
         }
         old.score += weight / (60 + i + 1);
         // Prefer a supplied HTTPS URL over HTTP. Never invent a scheme upgrade.
@@ -743,6 +743,7 @@ export async function searchWeb(
     !!env.MARGINALIA_API_KEY,
   );
   let jobs = initialJobs;
+  const adaptive = env.WEB_STRATEGY === "adaptive";
   const ttl = plan.freshness || plan.intent === "news" ? 120000 : TTL;
   if (
     typeof limit !== "number" ||
@@ -757,7 +758,7 @@ export async function searchWeb(
   const cacheKey = async (text: string, size: number, keyMode = mode) => {
     const hashed = await digest(
       JSON.stringify([
-        "web-" + VERSION,
+        "web-" + VERSION + (adaptive ? "-adaptive1" : ""),
         keyMode,
         owner,
         text,
@@ -870,6 +871,17 @@ export async function searchWeb(
     );
   if (queued) await new Promise((resolve) => setTimeout(resolve, queued));
   const stop = new AbortController();
+  const resolve = adaptive && mode !== "fast" && category !== "news" &&
+    plan.intent !== "news" && !plan.freshness;
+  const lookups = [
+    ["bibliography", resolve ? referenceSearch(parsed.text) : []],
+    ["directory", resolve && hasCatalog && category !== "academic"
+        ? directorySearch(parsed.text) : []],
+  ] as const;
+  // A URL hint alone is insufficient to cancel live search. Restrict the
+  // shortcut to an unfiltered, explicit destination and live alternatives.
+  const quick = mode === "balanced" && category === "web" && parsed.text === q &&
+    lookups.some(([,entries]) => entries.some(entry => entry.weight >= 0.82));
   const indexStart = Date.now();
   const localItems = hasCatalog && mode !== "fast" && ["code", "web", "official"].includes(String(category))
     ? await publicationSearch(parsed.text) : [];
@@ -932,6 +944,7 @@ export async function searchWeb(
     ? pace("navigation").then(()=>publisherIndex(env, portal, parsed.text, request))
     : null;
   const metadata = useIndex ? { items: localItems, ms: Date.now() - indexStart } : null;
+  let alternatives = 0;
   let useful = 0,
     general = 0,
     requested = false;
@@ -942,6 +955,10 @@ export async function searchWeb(
          (engine==="arxiv" && plan.intent==="academic") ||
          (engine==="freeserp" && (plan.japanese||mode==="research")))
          await pace(engine);
+      if (quick && stop.signal.aborted) {
+        return {engine,hits:[],report:{engine,status:"early_stop",count:0,ms:0,
+          scope:engines[engine].scope,attempted:false,requests:0}};
+      }
       const result = await provider(
         env,
         engine,
@@ -961,6 +978,10 @@ export async function searchWeb(
         stop.signal,
       );
       if (result.hits.length) {
+        if (quick) {
+          alternatives += result.hits.filter(h=>included(h,filters)).length;
+          if (alternatives >= 5) stop.abort();
+        }
         if (result.report.scope === "general") {
           useful += result.hits.length;
           general++;
@@ -983,7 +1004,7 @@ export async function searchWeb(
       return result;
     }),
   );
-  const retry = mode === "balanced" && !queued && Date.now()-start < 3000
+  const retry = mode === "balanced" && !(quick && stop.signal.aborted) && !queued && Date.now()-start < 3000
     ? retryUnsent(responses, Date.now()) : [];
   if (retry.length) {
     await new Promise((done) => setTimeout(done, Math.max(...retry.map(x=>x.wait))));
@@ -997,6 +1018,7 @@ export async function searchWeb(
   const backup = policy ? policy.backup : "purili";
   if (
     mode === "balanced" &&
+    !(quick && stop.signal.aborted) &&
     backup &&
     !jobs.some(([e]) => e === backup) &&
     !responses.some(
@@ -1022,16 +1044,12 @@ export async function searchWeb(
   }
   const localScores = new Map<string, number>();
   const directScores = new Map<string, number>();
-  if(mode!=="fast" && category!=="news" && !plan.freshness){
-    const lookups = [
-      ["bibliography", referenceSearch(parsed.text)],
-      ["directory", category==="academic"?[]:directorySearch(parsed.text)],
-    ] as const;
+  if(resolve){
     for(const [engine,entries] of lookups) {
       const hits:Hit[]=[];
       for(const entry of entries) {
         const v=hit({url:entry.source,title:entry.title,language:"language" in entry?entry.language:"en"});
-        if(!v)continue;
+        if(!v || !included(v, filters))continue;
         hits.push({...v,reference_record:"origin" in entry?entry.origin:entry.source});
         const id=canonical(v.source);
         directScores.set(id,Math.max(directScores.get(id)??0,entry.weight));
@@ -1293,6 +1311,7 @@ export async function searchWeb(
     ...(metadata||directScores.size
       ? {
           metadata_scope:
+            directScores.size ? "Directory links and identifiers are unverified navigation hints. Read the original before citing." :
             "Inventory is owner-supplied local metadata. Titles are unverified. Retrieve the original before citing; catalog is not a general index.",
         }
       : {}),
@@ -1465,7 +1484,10 @@ export async function webStatus(env: WebEnv) {
       engine,
       ...config,
       ...(config.monthly ? state(engine, config.monthly, config.interval) : {}),
-      enabled: engine === "inventory" ? hasCatalog : !["directory", "bibliography", "navigation"].includes(engine) &&
+      enabled: engine === "inventory" ? hasCatalog :
+        engine === "directory" ? env.WEB_STRATEGY === "adaptive" && hasCatalog :
+        engine === "bibliography" ? env.WEB_STRATEGY === "adaptive" :
+        engine !== "navigation" &&
         (engine !== "marginalia" || !!env.MARGINALIA_API_KEY),
     })),
     usage: quota.results.filter(
