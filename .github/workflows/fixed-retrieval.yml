@@ -1,0 +1,53 @@
+name: Paired fixed retrieval
+on:
+  workflow_dispatch:
+  push:
+    branches: [pilot/fixed-retrieval]
+permissions:
+  contents: read
+jobs:
+  retrieval:
+    if: github.repository == 'Unjuno/LocalSearch-MCP'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare local-only engines and scoring tools
+        run: |
+          set -eu
+          umask 077
+          npm ci --ignore-scripts --no-audit --no-fund && npm run build
+          python -m pip install --only-binary=:all: tiktoken==0.14.0 pyarrow==25.0.1
+          python -B -m unittest discover -s benchmarks
+          python -V
+          node -p "process.version + ' SQLite ' + process.versions.sqlite"
+          grep -m1 "^model name" /proc/cpuinfo || true
+          grep -m1 "^cpu MHz" /proc/cpuinfo || true
+          cd "$RUNNER_TEMP"
+          curl -q -fsSL --retry 3 --proto '=https' --max-filesize 35000000 -o rustxng https://github.com/RustXNG/RustXNG/releases/download/v1.7.0/rustxng-v1.7.0-x86_64-unknown-linux-gnu
+          echo 'd576f352a1551f447f69b9598030beade516f02596dcb89e0e35d7141bfd1a52  rustxng' | sha256sum --check
+          chmod 700 rustxng
+          git clone --quiet --depth 1 --branch v1.7.0 https://github.com/RustXNG/RustXNG.git upstream
+          cd upstream
+          test "$(git rev-parse HEAD)" = 3f9d24b80c979967372dc741515a6e62b41b082e
+          rustc --version
+          CARGO_PROFILE_DEV_DEBUG=0 cargo build --quiet --locked --bin rustxng-index
+      - name: Compare public fixed corpora and print aggregates only
+        run: |
+          umask 077
+          status=0
+          for set in scifact bright mrtydi-ja miracl-ja
+          do
+            echo "Measuring $set"
+            python -B benchmarks/fixed.py --public "$set" --rustxng "$RUNNER_TEMP/rustxng" \
+              --indexer "$RUNNER_TEMP/upstream/target/debug/rustxng-index" || status=1
+          done
+          exit "$status"

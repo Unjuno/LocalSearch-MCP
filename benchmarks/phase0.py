@@ -51,20 +51,22 @@ def read(child):
 
 
 @contextlib.contextmanager
-def mcp(root, arm, web=True, *, reconnect=False):
+def mcp(root, arm, web=True, *, reconnect=False, offline_home=None):
     with tempfile.TemporaryDirectory() as tmp:
-        env = {"HOME": tmp}
+        if offline_home is not None and (web or arm != "rust"):
+            raise ValueError("Isolated index requires offline RustXNG")
+        env = {"HOME": str(offline_home or tmp)}
         if arm == "local":
             cmd = [shutil.which("node"), str(root / "adapters/local/server.mjs")]
             if web:
                 cmd.append("--web")
             env.update(LOCALSEARCH_PORT="0", LOCALSEARCH_STATE=tmp)
         else:
-            cmd = [str(root), "mcp", "--profile", "standard"]
+            cmd = [str(root), "mcp", "--profile", "standard" if web else "clean"]
         child = subprocess.Popen(
             cmd,
             env=env,
-            cwd=tmp,
+            cwd=offline_home or tmp,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
