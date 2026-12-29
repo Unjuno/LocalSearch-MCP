@@ -171,6 +171,7 @@ export async function forAgent(
     requested && (!result.page_budget_exhausted || options.allowSnapshots)
       ? choices.slice(0, Math.min(3, options.maxPages ?? 3))
       : [];
+  const manuals = new Set<string>();
   const scope: ReadScope = new Map();
   const readOne = async (index: number) => {
     const item = rows[index],
@@ -218,7 +219,10 @@ export async function forAgent(
             }
           : await loaded();
       if (p.sparse_text) return { rank, status: "sparse" };
-      const span = selectEvidence(p.text, result.query, p.title);
+      const manual = env.WEB_STRATEGY === "adaptive" &&
+        item.providers.some(({engine})=>engine==="directory");
+      if (manual) manuals.add(p.source);
+      const span = selectEvidence(p.text, result.query, p.title, manual);
       if (!span || span.quote !== p.text.slice(span.start, span.end))
         return { rank, status: "no_passage" };
       const evidence = {
@@ -258,7 +262,7 @@ export async function forAgent(
   if (primary) {
     if (
       pages[0].evidence &&
-      extractAnswer(result.query, [pages[0].evidence]).status === "extractive"
+      extractAnswer(result.query, [pages[0].evidence], manuals).status === "extractive"
     )
       candidates.splice(1);
     else pages.push(...(await Promise.all(candidates.slice(1).map(readOne))));
@@ -290,7 +294,7 @@ export async function forAgent(
     !pages.some(
       (p) =>
         p.evidence &&
-        extractAnswer(result.query, [p.evidence]).status === "extractive",
+        extractAnswer(result.query, [p.evidence], manuals).status === "extractive",
     ) &&
     !(pages.some((p) => p.evidence) && alternate < 0) &&
     Date.now() - started + result.latency_ms < 8500 &&
@@ -307,7 +311,7 @@ export async function forAgent(
       return [p.evidence];
     })
     .sort((a, b) => b.coverage - a.coverage || a.rank - b.rank);
-  const answer = extractAnswer(result.query, evidence);
+  const answer = extractAnswer(result.query, evidence, manuals);
   const status =
     evidence.length >= 2
       ? "multiple_passages"

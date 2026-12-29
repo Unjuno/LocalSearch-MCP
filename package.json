@@ -17,7 +17,7 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node build.mjs && node check.mjs && node tests/install.mjs && node tests/indexing.mjs && node tests/primary.mjs && node tests/web-failures.mjs && node tests/lean.mjs && node tests/sites-manifest.mjs",
+    "test": "node build.mjs && node check.mjs && node tests/install.mjs && node tests/indexing.mjs && node tests/primary.mjs && node tests/web-failures.mjs && node tests/lean.mjs && node tests/compact.mjs && node tests/doc-candidates.mjs && node tests/ja-authority.mjs && node tests/adaptive.mjs && node tests/coverage.mjs && node tests/project-routes.mjs && node tests/sites-manifest.mjs",
     "start": "node adapters/local/server.mjs",
     "setup": "node scripts/setup.mjs",
     "build:sites": "node scripts/prepare-sites.mjs",
