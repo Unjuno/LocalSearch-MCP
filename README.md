@@ -1,0 +1,96 @@
+# LocalSearch MCP — public review candidate
+
+A portable, owner-operated Japanese/English MCP search engine. Clone this source,
+run setup, and start an independent search instance. An agent can follow
+[AGENTS.md](AGENTS.md) to install it using a natural-language request.
+
+**Public review only:** the project license has not been selected. Public visibility
+does not grant a license to use, modify or redistribute this source. This is not
+a formal OSS release.
+
+## Quick start: local machine
+
+Requires Node.js 24+, npm, SQLite FTS5 (Node's built-in SQLite is used), and
+package registry access on a fresh uncached machine. Tested on Linux x86-64.
+Windows users can use WSL. No paid search or model API key is needed for the
+local index.
+
+```sh
+npm run setup
+npm start
+```
+
+In another terminal in the same checkout:
+
+```sh
+npm run mcp -- tools/list
+npm run mcp -- index_stats
+npm run mcp -- search_local '{"query":"初期索引"}'
+npm run mcp -- search_catalog '{"query":"Python 日本語"}'
+```
+
+The server binds to loopback only. A random 256-bit bearer token and persistent
+database are generated in ignored `.local/` at first startup. The CLI reads the
+token itself. For another compatible HTTP MCP client, configure
+`http://127.0.0.1:8765/mcp` and a Bearer token sourced from
+`.local/owner.token` through that client's secret storage. Do not expose it.
+See [security](docs/security.md). Stop with Ctrl+C. Restart preserves documents.
+For an alternative isolated state directory and port, use
+`LOCALSEARCH_STATE` and `LOCALSEARCH_PORT`.
+
+By default no outbound Web is enabled locally. Explicitly enable it with
+`npm start -- --web` after reviewing provider terms. Web tools may be partially
+available; provider HTTP restrictions and usage limits are respected.
+
+## Quick start: ChatGPT Sites
+
+Once licensing and deployment validation are complete, give an agent this prompt
+with the repository URL:
+
+> Set up this LocalSearch MCP repository as a new owner-private ChatGPT Site.
+> Follow AGENTS.md, use a new independent database, keep existing Sites and
+> personal data unchanged, and verify the actual MCP tools after deployment.
+
+Use the native Sites integration. It must be available to the requester.
+[Detailed Sites workflow](docs/chatgpt-sites.md) specifies registration,
+owner-only access, the host manifest, migrations, build, and MCP connection.
+The repository does not contain a Site ID or a deployment credential.
+
+## Initial index and operation
+
+- Six original bilingual project guides are indexed using SQLite FTS5 on the
+  first local search or index status request. Repeated initialization is safe.
+- A 36-entry original navigation catalog is bundled at build time. These are
+  unverified descriptive URL labels, not page texts or a full Web index.
+- `search_local` searches registered text without any network use.
+- `search_catalog` searches the URL/title index without any network use.
+- `admin_index_document` imports text the owner authorizes. `read_document`
+  retrieves the registered body and source.
+- `search_web` integrates public search providers; research mode proposes
+  text-grounded evidence. Verify original-page context and quote matching.
+  An exact text match does not establish truth.
+
+To extend the metadata index, put an array of objects with keys `source`
+(normalized HTTPS URL), `title` (descriptive label), and `language` (ja/en)
+in ignored `catalog.local.json`, then run `npm run build -- --catalog`.
+The total catalog limit is 2,000 entries; input file maximum is 1 MiB.
+Do not embed private material; custom catalog entries are compiled into the
+bundle. The standard build uses only the starter list; `--empty-catalog`
+builds without catalog records. Use `admin_index_document` for private text.
+
+## Tests
+
+```sh
+npm run typecheck
+npm test
+```
+
+The tests run without network, on fresh temporary SQLite and real loopback HTTP,
+and simulate Sites identity. A live Sites deployment and real provider behavior
+are separate acceptance tests. See [validation](docs/validation.md).
+
+## License and dependencies
+
+License pending owner decision. No redistribution permission is granted by this
+review package. See [provenance](data/PROVENANCE.md),
+[third-party notices](docs/third-party.md), and [security](docs/security.md).
