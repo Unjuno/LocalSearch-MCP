@@ -206,7 +206,7 @@ const questionOnly = /(?:\?|ですか。?|でしょうか。?)$/u;
 const noAnswer =
   /(?:情報|根拠|資料|データ|回答)(?:は|が)(?:ありませ|不足|不明)|定義されていない|\b(?:not (?:known|specified|available|defined)|no information|unknown|see (?:also|below|above))\b/iu;
 
-export function support(intent: Intent, normalized: string) {
+export function support(intent: Intent, normalized: string, manual = false) {
   // Exclude the leading FAQ question when evaluating the answer predicate.
   const claim = normalized.replace(/^[^?]{1,180}\?\s*/u, "");
   const values = intent.units ? (claim.match(intent.units) ?? []) : [];
@@ -265,7 +265,12 @@ export function support(intent: Intent, normalized: string) {
     const observed = new Set(normalized.match(/--[a-z][a-z0-9-]*/g) ?? []);
     flags = intent.flags.every((t) => observed.has(t));
   }
-  const fact = assigned || !!intent.acronym || relation.test(claim);
+  const describes = manual && (
+    /\bthis (?:module|package|library|class) offers?\b/.test(claim) ||
+    (/^[a-z_][\w. ]+\s*\(/.test(claim) &&
+      /\b(?:deserialize|serialize|encode|decode|parse|convert|open|read|write)\b/.test(claim))
+  );
+  const fact = assigned || !!intent.acronym || relation.test(claim) || describes;
   const direct =
     !questionOnly.test(normalized) &&
     !noAnswer.test(normalized) &&
@@ -286,6 +291,7 @@ const abstain = (reason: string): Answer => ({
 export function extractAnswer(
   query: string,
   evidence: readonly Citation[],
+  manuals?: ReadonlySet<string>,
 ): Answer {
   if (!query.trim() || !evidence.length) return abstain("no_evidence");
   const intent = answerIntent(query);
@@ -348,7 +354,7 @@ export function extractAnswer(
         )
       )
         return [];
-      const s = support(intent, e.quote.normalize("NFKC").toLowerCase());
+      const s = support(intent, e.quote.normalize("NFKC").toLowerCase(), manuals?.has(e.source));
       if (!s.direct) return [];
       return [{ index, e, values: s.values }];
     })

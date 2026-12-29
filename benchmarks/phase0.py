@@ -51,13 +51,15 @@ def read(child):
 
 
 @contextlib.contextmanager
-def mcp(root, arm, web=True, *, reconnect=False):
+def mcp(root, arm, web=True, *, reconnect=False, adaptive=False):
     with tempfile.TemporaryDirectory() as tmp:
         env = {"HOME": tmp}
         if arm == "local":
             cmd = [shutil.which("node"), str(root / "adapters/local/server.mjs")]
             if web:
                 cmd.append("--web")
+                if adaptive:
+                    cmd.extend(["--adaptive", "--compact"])
             env.update(LOCALSEARCH_PORT="0", LOCALSEARCH_STATE=tmp)
         else:
             cmd = [str(root), "mcp", "--profile", "standard"]
