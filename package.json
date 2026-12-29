@@ -1,0 +1,26 @@
+{
+  "name": "local-search-mcp-review",
+  "version": "0.0.0-review",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "unpdf": "3.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.0",
+    "typescript": "5.9.3",
+    "@cloudflare/workers-types": "4.20260515.1"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build.mjs && node check.mjs && node tests/install.mjs",
+    "start": "node adapters/local/server.mjs",
+    "setup": "node scripts/setup.mjs",
+    "build:sites": "node scripts/prepare-sites.mjs",
+    "mcp": "node adapters/local/client.mjs"
+  }
+}

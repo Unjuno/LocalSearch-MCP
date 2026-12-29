@@ -1,0 +1,21 @@
+// Run after npm run build:sites in an isolated checkout. No platform calls.
+import assert from "node:assert/strict";
+import {readFileSync,readdirSync} from "node:fs";
+import {DatabaseSync} from "node:sqlite";
+import worker from "../dist/server/index.js";
+const manifest=JSON.parse(readFileSync(".openai/hosting.json","utf8"));
+assert.match(manifest.project_id,/^appgprj_[a-z0-9]{16,64}$/i);
+assert.deepEqual(manifest.capabilities,["mcp"]);
+assert.equal(manifest.d1,"DB");assert.equal(manifest.r2,null);
+assert.deepEqual(JSON.parse(readFileSync("dist/.openai/hosting.json","utf8")),manifest);
+assert.ok(readdirSync("dist/server/notices").length>=9);
+const first=new DatabaseSync(":memory:"),second=new DatabaseSync(":memory:");
+first.exec(readFileSync("migrations/0001_init.sql","utf8"));
+for(const s of readFileSync("drizzle/0000_init.sql","utf8").split("--> statement-breakpoint"))if(s.trim())second.exec(s);
+const schema=db=>db.prepare("SELECT type,name,sql FROM sqlite_master ORDER BY name").all();
+assert.deepEqual(schema(first),schema(second));first.close();second.close();
+const req=(id)=>new Request("https://example.invalid/mcp",{method:"POST",headers:id?{"oai-authenticated-user-id":id}:{},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list"})});
+assert.equal((await worker.fetch(req(null),{DB:{}})).status,401);
+const result=await (await worker.fetch(req("fixture-subject"),{DB:{}})).json();
+assert.equal(result.result.tools.length,17);
+console.log("PASS Sites artifact: deployment layout, dependency notices, migration parity, packaged ESM identity and tool discovery.");

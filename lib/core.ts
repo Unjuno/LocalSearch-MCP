@@ -1,0 +1,281 @@
+// The index stores pre-tokenized text. The original is kept separately for citation.
+const jp = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]/u;
+const words =
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]+|[\p{Script=Latin}\p{N}]+|[\p{L}]/gu;
+export function normalize(s: string) {
+  return s.normalize("NFKC").toLowerCase();
+}
+export function tokens(s: string, query = false) {
+  const out: string[] = [];
+  for (const part of normalize(s).match(words) ?? []) {
+    if (!jp.test(part)) {
+      out.push(part);
+      continue;
+    }
+    const chars = Array.from(part);
+    if (!query || chars.length === 1) for (const c of chars) out.push(c);
+    for (let i = 0; i + 1 < chars.length; i++)
+      out.push(chars[i] + chars[i + 1]);
+  }
+  return out;
+}
+export function termList(s: string) {
+  const t = Array.from(new Set(tokens(s, true)));
+  if (t.length === 0 || t.length > 64)
+    throw new Input(
+      "検索語を1〜64トークンにしてください。記号だけでは検索できません。",
+    );
+  return t;
+}
+export function match(t: string[]) {
+  return t.map((x) => '"' + x + '"').join(" OR ");
+}
+export const qualitySql =
+  "SELECT rowid FROM quality WHERE quality MATCH ? ORDER BY bm25(quality, 3.0, 1.0), rowid LIMIT 10";
+export class Input extends Error {}
+export function field(v: unknown, name: string, max: number) {
+  if (
+    typeof v !== "string" ||
+    !v.trim() ||
+    v.includes("\0") ||
+    v.trim().length > max
+  )
+    throw new Input(
+      name + "は1〜" + max.toLocaleString("en-US") + "文字で入力してください。",
+    );
+  return v.trim();
+}
+export type Article = { title: string; body: string; source: string };
+export function article(value: Record<string, unknown>): Article {
+  const title = field(value.title, "タイトル", 160),
+    body = field(value.body, "本文", 30000),
+    source = field(value.source, "出典", 1000);
+  if (/^[A-Za-z][\w+.-]*:/.test(source)) {
+    let url;
+    try {
+      url = new URL(source);
+    } catch {
+      throw new Input("出典URLを確認してください。");
+    }
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      throw new Input("出典は http(s) URL または資料名を指定してください。");
+  }
+  if (!tokens(body + title, true).length)
+    throw new Input("索引に登録できる文字がありません。");
+  return { title, body, source };
+}
+export const guides: Article[] = [];
+export const guideOwner = "@local-guides-v1";
+export async function insertDoc(db: D1Database, owner: string, doc: Article) {
+  const { title, body, source } = doc;
+  const bytes = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify([title, source, body])),
+  );
+  const digest = Array.from(new Uint8Array(bytes), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+  const sql = "SELECT id FROM docs WHERE owner=? AND digest=?";
+  const result = await db.batch<Record<string, unknown>>([
+    db
+      .prepare(
+        "INSERT INTO docs(owner,title,body,source,stamp,digest) VALUES(?,?,?,?,?,?) ON CONFLICT(owner,digest) DO NOTHING",
+      )
+      .bind(owner, title, body, source, new Date().toISOString(), digest),
+    db
+      .prepare(
+        "INSERT OR REPLACE INTO postings(rowid,title,body) SELECT id,?,? FROM docs WHERE owner=? AND digest=?",
+      )
+      .bind(tokens(title).join(" "), tokens(body).join(" "), owner, digest),
+    db.prepare(sql).bind(owner, digest),
+  ]);
+  return {
+    id: result[2].results[0].id,
+    created: result[0].meta.changes > 0,
+    title,
+    source,
+  };
+}
+export async function seed(db: D1Database) {
+  const n = await db
+    .prepare("SELECT COUNT(*) FROM docs WHERE owner=?")
+    .bind(guideOwner)
+    .first<number>("COUNT(*)");
+  if (n !== guides.length)
+    for (const doc of guides) await insertDoc(db, guideOwner, doc);
+}
+export async function removeDoc(db: D1Database, owner: string, id: number) {
+  const res = await db.batch([
+    db
+      .prepare(
+        "DELETE FROM postings WHERE rowid IN (SELECT id FROM docs WHERE id=? AND owner=?)",
+      )
+      .bind(id, owner),
+    db.prepare("DELETE FROM docs WHERE id=? AND owner=?").bind(id, owner),
+  ]);
+  return { deleted: res[1].meta.changes === 1 };
+}
+export async function readDoc(db: D1Database, owner: string, id: number) {
+  const d = await db
+    .prepare(
+      "SELECT id,title,source,body,stamp,owner=? AS guide FROM docs WHERE id=? AND owner IN (?,?)",
+    )
+    .bind(guideOwner, id, owner, guideOwner)
+    .first();
+  if (!d) throw new Input("指定された文書がありません。");
+  return d;
+}
+export async function documents(
+  db: D1Database,
+  owner: string,
+  before = Number.MAX_SAFE_INTEGER,
+  scope = "all",
+) {
+  const rows = await db
+    .prepare(
+      "SELECT id,title,source,stamp,owner=? AS guide,substr(body,1,130) AS snippet FROM docs WHERE owner IN (?,?) AND id<? ORDER BY id DESC LIMIT 31",
+    )
+    .bind(
+      guideOwner,
+      scope === "guide" ? guideOwner : owner,
+      scope === "mine" ? owner : guideOwner,
+      before,
+    )
+    .all();
+  return {
+    documents: rows.results.slice(0, 30),
+    more: rows.results.length > 30,
+  };
+}
+type Row = Article & {
+  id: number;
+  stamp: string;
+  guide: number;
+  score: number;
+};
+export async function local(
+  db: D1Database,
+  owner: string,
+  terms: string[],
+  limit: number,
+  mine: boolean,
+) {
+  const sql =
+    "SELECT d.id,d.title,d.source,d.stamp,d.owner=? AS guide,d.body,-bm25(postings,3.0,1.0) AS score FROM postings JOIN docs d ON d.id=postings.rowid WHERE postings MATCH ? AND d.owner IN (?,?) ORDER BY score DESC,d.id LIMIT ?";
+  const rows = await db
+    .prepare(sql)
+    .bind(guideOwner, match(terms), owner, mine ? owner : guideOwner, limit)
+    .all<Row>();
+  return rows.results.map((d) => {
+    const { body, ...rest } = d;
+    const full = normalize(d.title + " " + body);
+    const seen = new Set(tokens(full));
+    const coverage = terms.filter((t) => seen.has(t)).length / terms.length;
+    const haystack = normalize(body);
+    const pos = terms.map((t) => haystack.indexOf(t)).filter((i) => i >= 0);
+    const from = pos.length ? Math.max(0, Math.min(...pos) - 45) : 0;
+    const snippet =
+      (from ? "…" : "") +
+      body.slice(from, from + 190) +
+      (body.length > from + 190 ? "…" : "");
+    return { ...rest, snippet, coverage, kind: "local" };
+  });
+}
+export async function wikipedia(
+  q: string,
+  limit: number,
+  request: typeof fetch = fetch,
+) {
+  const domain = jp.test(q) ? "ja.wikipedia.org" : "en.wikipedia.org";
+  const url = new URL("https://" + domain + "/w/api.php");
+  url.search = new URLSearchParams({
+    action: "query",
+    format: "json",
+    list: "search",
+    srsearch: q,
+    srlimit: String(Math.min(5, limit)),
+    srprop: "snippet",
+    formatversion: "2",
+  }).toString();
+  const reply = await request(url, {
+    signal: AbortSignal.timeout(4500),
+    redirect: "error",
+    headers: {
+      "User-Agent":
+        "LocalSearchMCP/0.0.0",
+    },
+  });
+  if (!reply.ok) throw new Error("HTTP " + reply.status);
+  const data = (await reply.json()) as {
+    query?: { search?: { title: string; snippet: string; pageid: number }[] };
+  };
+  if (!Array.isArray(data.query?.search)) throw new Error("API error");
+  return data.query.search
+    .slice(0, limit)
+    .filter((x) => Number.isSafeInteger(x.pageid))
+    .map((x) => ({
+      kind: "external",
+      title: String(x.title).slice(0, 200),
+      source: "https://" + domain + "/?curid=" + x.pageid,
+      snippet: String(x.snippet ?? "")
+        .replace(/<[^>]*>/g, "")
+        .replace(/&quot;/g, '"')
+        .replace(/&amp;/g, "&")
+        .slice(0, 250),
+      stamp: new Date().toISOString(),
+    }));
+}
+export async function search(
+  db: D1Database,
+  owner: string,
+  args: Record<string, unknown>,
+  allow: boolean,
+  request: typeof fetch = fetch,
+  track = true,
+) {
+  const t = Date.now(),
+    q = field(args.query, "検索語", 180),
+    terms = termList(q),
+    limit = args.limit ?? 10;
+  if (
+    typeof limit !== "number" ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 10
+  )
+    throw new Input("取得件数は1〜10件にしてください。");
+  const hits = await local(db, owner, terms, limit, args.mine === true);
+  const sufficient = hits.some((h) => h.coverage >= 0.75);
+  const external_requests = allow && !sufficient ? 1 : 0;
+  let external: Awaited<ReturnType<typeof wikipedia>> = [],
+    warning = "";
+  if (external_requests) {
+    try {
+      external = await wikipedia(q, limit, request);
+    } catch {
+      warning =
+        "Wikipedia から取得できませんでした。登録文書の結果を表示します。";
+    }
+  }
+  const latency_ms = Date.now() - t;
+  if (track)
+    await db
+      .prepare(
+        "INSERT INTO usage(owner,requests,external,sufficient,failures) VALUES(?,1,?,?,?) ON CONFLICT(owner) DO UPDATE SET requests=requests+1,external=external+excluded.external,sufficient=sufficient+excluded.sufficient,failures=failures+excluded.failures",
+      )
+      .bind(owner, external_requests, Number(sufficient), Number(!!warning))
+      .run();
+  return {
+    results: hits,
+    external,
+    external_requests,
+    sufficient,
+    warning,
+    latency_ms,
+    mode: allow ? "hybrid" : "local_only",
+  };
+}

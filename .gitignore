@@ -1,0 +1,13 @@
+catalog.local.json
+dist/
+node_modules/
+.wrangler/
+.env*
+.dev.vars*
+wrangler.json
+.local/
+.openai/
+site-deploy.tar
+*.sqlite*
+*.db
+*.token

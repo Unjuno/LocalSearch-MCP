@@ -1,0 +1,66 @@
+# LocalSearch MCP — 公開レビュー版
+
+日本語・英語の検索を提供する、利用者ごとに独立したMCP検索基盤です。
+ローカルとChatGPT Sitesに同じ検索コアを導入できます。
+ソース閲覧用の公開レビュー版です。ライセンス未決定のため、利用・改変・再配布の許諾を付与する正式なOSSリリースではありません。
+
+## ローカルで試す
+
+Node.js 24以上とnpmが必要です。Node内蔵SQLiteのFTS5を利用します。
+未キャッシュの環境ではnpmレジストリへの接続が必要です。
+Linux x86-64で検証しました。WindowsではWSLの利用を推奨します。
+
+```sh
+npm run setup
+npm start
+```
+
+別のターミナルで次を実行します。
+
+```sh
+npm run mcp -- tools/list
+npm run mcp -- index_stats
+npm run mcp -- search_local '{"query":"初期索引"}'
+npm run mcp -- search_catalog '{"query":"気象庁"}'
+```
+
+最初の起動で本人用トークンと独立DBが無視対象の `.local/` に作られます。
+MCPは127.0.0.1のみで待ち受け、CLIはトークンを自動で読み込みます。
+再起動後も登録文書は保持されます。外部Webは初期状態では無効で、
+明示的に許可する場合のみ `npm start -- --web` で起動します。
+
+## ChatGPT Sitesで試す
+
+ライセンス決定と導入検証の完了後、このリポジトリのURLと以下の依頼をChatGPTに渡すことを想定します。
+
+> この検索基盤を試してみたい。AGENTS.mdに従ってChatGPT Sitesで私専用のMCPを立ち上げ、新規の独立DBを用意して、検索と引用照合を実測してください。既存サイトや個人データは変更しないでください。
+
+必要な機能が使える環境では、エージェントが新規Sitesの作成、本人限定アクセスの
+確認、ビルド、公開とMCP接続確認を実施します。プラットフォーム側の承認や
+インストール操作が求められる場合があります。詳細は
+[ChatGPT Sites導入手順](docs/chatgpt-sites.md) と [AGENTS.md](AGENTS.md)。
+
+## 初期索引と検索
+
+- 初期文書6件はこのプロジェクト独自の案内です。最初の文書検索や件数確認時にFTS5へ登録します。
+- 初期URL目録36件は公開資料の入口で、本文や事実の根拠の代用にはなりません。
+- `search_local` と `search_catalog` は外部通信なし。
+- `search_web` は公開検索語を外部へ送信します。researchモードでは根拠候補を取得します。
+- `verify` は引用文字列と取得本文の照合です。意味の正しさは回答者が判断します。
+
+独自目録は `catalog.local.json` に source、title、language の3項目を持つ配列として
+用意し、`npm run build -- --catalog` で追加します。初期目録と合計2,000件まで、入力1 MiBまで。
+生成物にURLと表題が含まれるため、非公開情報は投入しないでください。
+本文の登録には `admin_index_document` を用います。
+
+## 確認と制約
+
+```sh
+npm run typecheck
+npm test
+```
+
+ライセンス・外部提供元の利用条件は正式リリース前の確認事項です。既存の本番検索性能はこの配布候補に
+引き継がれません。初期目録はWeb全体を索引化するものではありません。
+[セキュリティ](docs/security.md) ・ [検証結果](docs/validation.md) ・
+[データ出所](data/PROVENANCE.md) ・ [依存関係の表示](docs/third-party.md)。
