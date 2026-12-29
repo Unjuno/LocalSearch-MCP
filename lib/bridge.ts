@@ -4,6 +4,7 @@ import { primaryIds, primarySources, refreshPrimary } from "./primary";
 import { ensureStarter } from "./starter";
 import { publicationSearch } from "./publisher";
 import { contract } from "./agent-contract";
+import { compactResult } from "./compact";
 import { leanInstructions, leanResult, leanTools } from "./lean";
 import { VERSION, Delay } from "./budget";
 import { answerSearch } from "./agent";
@@ -413,7 +414,8 @@ export async function mcp(req: Request, env: Bindings, user: string) {
     return fail(-32600, "Invalid request");
   const capabilities = { tools: {} },
     serverInfo = { name: "local-search-mcp", version: VERSION };
-  const lean = env.MCP_PROFILE === "lean";
+  const compact = env.MCP_PROFILE === "compact";
+  const lean = compact || env.MCP_PROFILE === "lean";
   const available = lean ? (env.WEB_ENABLED === false ? leanLocalTools : leanWebTools) : tools;
   if (method === "server/discover")
     return answer({
@@ -445,7 +447,10 @@ export async function mcp(req: Request, env: Bindings, user: string) {
         params.name === "search_web"
           ? await answerSearch(env, user, data as any, params.arguments ?? {})
           : data;
-      if (lean) return answer(leanResult(params.name, output));
+      if (lean) {
+        const result = leanResult(params.name, output);
+        return answer(compact ? compactResult(params.name, result) : result);
+      }
       const structured = [
         "search_web",
         "research",

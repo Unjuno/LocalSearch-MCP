@@ -49,23 +49,47 @@ const noise =
   /\b(?:later|following|next) (?:section|chapter)s?\b|help improve|edit this page|report a problem|view this page on|skip to (?:main )?content|accept all cookies|cookie (?:settings|preferences)|all rights reserved|本文へ移動|サイト内検索|クッキーの設定|パンくず|ホーム\s*[>›]/i;
 const fact =
   /\b(?:is|are|allows?|requires?|means?|returns?|contains?|provides?|creates?|must|uses?|supports?)\b|(?:する|した|でき|ます|です|とは|である|必要|可能|場合)|\d+(?:\.\d+)?\s*(?:%|円|年|月|日|時|分|kg|ms)/iu;
+// Manuals often put the identifier and its purpose on the same line. Prefer
+// a definition over incidental usage for short purpose questions only.
+function purposeBonus(quote: string) {
+  if (/^[a-z][\w.:-]+\s+[-–—]\s+\p{L}/iu.test(quote) && !/[\r\n?？]/.test(quote)) return 1;
+  if (/\bthis (?:module|class|package|library|tool) (?:provides|defines|offers|implements|contains)\b/i.test(quote)) return 0.84;
+  if (/^[\w.]+\s*(?:モジュール|クラス|コマンド|関数)は.{2,120}(?:提供|表示|扱|定義)/u.test(quote)) return 0.88;
+  if (/^[a-z][\w. ]+\s*\(.*?\)\s*¶?\s*.*?\b(?:deserialize|serialize|return|parse|convert|create|read|write|open)\b/is.test(quote)) return .8;
+  if (/[\n\r].*[\n\r]/.test(quote) || /[?？]/.test(quote)) return 0;
+  if (/(?:^[\w.:-]+|^name\s+[\w.:-]+)\s+[-–—]\s+[\p{L}]/iu.test(quote)) return .63;
+  if (/\b(?:this (?:module|package|command)|[\w.]+)\s+(?:provides?|implements?|displays?|shows?|defines?|returns?|creates?|converts?)\b|(?:は|を).{2,80}(?:提供|表示|操作|処理|扱|定義)/iu.test(quote)) return .42;
+  return 0;
+}
 export function selectEvidence(
   text: string,
   query: string,
   pageTitle = "",
+  manual = false,
 ): EvidenceSpan | null {
   // Bound the expensive sentence-level pass while retaining original offsets.
   // Sliding windows include the document lead and late matching paragraphs.
   const intent = answerIntent(query);
+  const purpose = manual && /^(?:what (?:does|is|are)|describe) |とは|は何|の役割|の機能|何を|何が/i.test(query);
   if (text.length > 12000) {
     let best: EvidenceSpan | null = null;
     let score = -1;
-    for (const w of contexts(text, query)) {
-      const span = selectEvidence(w.text, query, pageTitle);
+    const windows = contexts(text, query);
+    if (purpose) windows.unshift({start:0, end:12000, text:text.slice(0,12000)});
+    for (const w of windows) {
+      const span = selectEvidence(w.text, query, pageTitle, manual);
+      if (purpose && span) {
+        // A candidate clipped by a context window can still be a literal
+        // substring. Reject it when the underlying line continues.
+        const end = w.start + span.end;
+        if (end < text.length && !/^(?:[\r\n]| +[.] *(?:[\r\n]|$))/.test(text.slice(end, end+6)) &&
+            !/[。.!?！？]$/.test(span.quote)) continue;
+        if (w.start && span.start === 0 && !/[\s。.!?！？]/.test(text[w.start-1])) continue;
+      }
       if (!span) continue;
-      const direct = support(intent, fold(span.quote)).direct;
+      const direct = support(intent, fold(span.quote), manual).direct;
       const value =
-        span.coverage + Number(direct) - span.quote.length * 0.00035;
+        span.coverage + (purpose ? purposeBonus(span.quote) : 0) + Number(direct) - span.quote.length * 0.00035;
       if (value > score) {
         score = value;
         best = {
@@ -77,7 +101,9 @@ export function selectEvidence(
     }
     return best;
   }
-  const terms = tokens(query);
+  const terms = tokens(purpose ? query.replace(
+    /(?:は|が)?何(?:を|が)(?:表示|提供|処理|操作|扱い|実行)(?:する|します|ます)?か?[?？]?$/u, " "
+  ) : query);
   if (!terms.length || text.trim().length < 20) return null;
   // A passage about a different institution can be an exact quote but
   // useless to an agent. Require the requested entity in the title/span,
@@ -133,13 +159,40 @@ export function selectEvidence(
     // HTML extraction can leave spaces around a qualifier. Preserve the
     // original string and its UTF-16 offsets for every citation.
     const lex = new Set(n.match(words) ?? []);
+    if (purpose) {
+      for (const compound of [...lex]) {
+        if (compound.includes("-")) for (const token of compound.split("-")) lex.add(token);
+      }
+    }
     if (intent.symbol && !lex.has(intent.symbol)) {
       const compact = n.replace(/(?<=\w)\s+\.\s*(?=[a-z_])/gu, ".");
       if (compact.match(words)?.includes(intent.symbol)) lex.add(intent.symbol);
     }
+    if (purpose) {
+      const joined = n.replace(/(?<=\w)\s*\.\s*(?=[a-z_])/gu, ".");
+      const ids = terms.filter(t=>/^[a-z_]\w*\.\w+$/i.test(t));
+      for (const id of ids) if (joined.match(words)?.includes(id)) lex.add(id);
+      if (ids.length && !ids.some(t=>lex.has(t))) return;
+    }
     const matched = terms.filter((t) =>
       ja.test(t) ? n.includes(t) : lex.has(t),
     );
+    if (purpose && /\bthis (?:module|package|class|library)\b/.test(n)) {
+      // Require the identifier in the original contiguous passage as well
+      // as the page title. A generic statement alone cannot identify it.
+      for (const tok of terms) {
+        if (!matched.includes(tok) && /^[a-z_]\w{2,}$/i.test(tok) &&
+            titleWords.has(tok) && [...lex].some(word => word.startsWith(tok+"."))) matched.push(tok);
+      }
+    }
+    // Match a verb synonym in a definition only after another query term
+    // matches both the original passage and title. Keep the query intact.
+    if (purpose && matched.some(t => titleWords.has(t)) &&
+        /\bthis (?:module|package|class|library) (?:offers?|provides?)\b/.test(n)) {
+      for (const term of terms) {
+        if (/^(?:provide|offer)$/.test(term) && !matched.includes(term)) matched.push(term);
+      }
+    }
     for (const method of methods) {
       // A title can supply the qualifier, never the quotation.
       if (!matched.includes(method) && titleWords.has(method)) {
@@ -183,7 +236,7 @@ export function selectEvidence(
     )
       return;
     const coverage = matched.length / terms.length;
-    const signal = support(intent, n);
+    const signal = support(intent, n, manual);
     const anchoredText =
       (intent.quoted.length > 0 || intent.acronym || (intent.introduction && intent.symbol)) &&
       signal.direct;
@@ -205,7 +258,7 @@ export function selectEvidence(
     if (!signal.enough || !signal.topics) return;
     const start = a + raw.indexOf(quote);
     const score =
-      coverage +
+      coverage + (purpose ? purposeBonus(quote) : 0) +
       0.4 * Number(signal.direct) +
       0.12 * Number(signal.flags) -
       0.41 * Number(/[?？]/u.test(n)) +
@@ -217,6 +270,14 @@ export function selectEvidence(
       answer = { quote, start, end: start + quote.length, matched, coverage };
     }
   };
+  if (purpose) {
+    // Documentation generators can insert spaces into qualified names.
+    // A function signature and its description sometimes occupy a single line.
+    for (const line of text.matchAll(/^[a-z_]\w*(?:\s*\.\s*[a-z_]\w*)+ *\([^\r\n]+/gim)) {
+      const piece = line[0].trimEnd().replace(/ +[.]$/, "");
+      if (piece.length <= 360) consider(line.index, line.index + piece.length);
+    }
+  }
   const anchors: number[] = [];
   const listLines: number[] = [];
   let prev = -1;
@@ -230,6 +291,10 @@ export function selectEvidence(
     if (end - origin <= 360) {
       consider(origin, end);
       if (prev >= 0) consider(prev, end);
+      if (purpose && prev >= 0 && end - prev <= 360 && /^(?:this (?:module|class|library|package))\b/i.test(text.slice(origin,end).trim())) {
+        const earlier = text.lastIndexOf("\n", Math.max(0,prev-2)) + 1;
+        if (earlier < prev) consider(earlier,end);
+      }
       if (intent.listSize) {
         // Retain a lead-in and the requested items in one contiguous slice.
         while (listLines.length && end - listLines[0] > 360) listLines.shift();
