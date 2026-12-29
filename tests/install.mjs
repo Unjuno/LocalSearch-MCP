@@ -10,8 +10,8 @@ import sites from "../dist/sites.js";
 const state=await mkdtemp(join(tmpdir(),"localsearch-test-"));
 const local={...process.env,LOCALSEARCH_STATE:state,LOCALSEARCH_PORT:"0"};
 let proc;
-async function start(){
- proc=spawn(process.execPath,["adapters/local/server.mjs"],{env:local,stdio:["ignore","pipe","pipe"]});
+async function start(...flags){
+ proc=spawn(process.execPath,["adapters/local/server.mjs",...flags],{env:local,stdio:["ignore","pipe","pipe"]});
  const result=await Promise.race([once(proc.stdout,"data"),once(proc,"exit").then(()=>{throw Error("Server failed")}),new Promise((_,reject)=>setTimeout(()=>reject(Error("Startup timed out")),7000).unref())]);
  const url=JSON.parse(result[0].toString().trim()).mcp;
  return url;
@@ -48,6 +48,12 @@ try{
  assert.equal((await readFile(join(state,"owner.token"),"utf8")).trim(),token);
  assert.equal((await use("read_document",{id:created.id})).body,item.body);
  assert.equal((await use("index_stats",{})).total,7);
+ await stop();
+ url=await start("--lean");
+ assert.equal((await call(url,null,"tools/list",{})).status,403);
+ assert.equal((await (await call(url,token,"tools/list",{})).json()).result.tools.length,4);
+ assert.equal((await (await call(url,token,"search_web",{query:"offline"})).json()).error.code,-32602);
+ assert.equal((await use("read_document",{id:created.id})).body,item.body);
  await stop();
  // Separate empty SQLite instance simulates D1. Platform header trusted only
  // in the Sites entry, not generic/local HTTP. No actual service contacted.

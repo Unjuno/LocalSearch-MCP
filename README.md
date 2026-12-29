@@ -1,8 +1,8 @@
 # LocalSearch MCP — public review candidate
 
-A portable, owner-operated Japanese/English MCP search engine. Clone this source,
-run setup, and start an independent search instance. An agent can follow
-[AGENTS.md](AGENTS.md) to install it using a natural-language request.
+Run a private Japanese and English search service directly on ChatGPT Sites.
+An agent can follow [AGENTS.md](AGENTS.md) to deploy it, retrieve source
+passages and verify quotations. A local installation is also available.
 
 **Public review only:** the project license has not been selected. Public visibility
 does not grant a license to use, modify or redistribute this source. This is not
@@ -11,11 +11,27 @@ a formal OSS release.
 ## Development policy
 
 [Product requirements, Revision 2.0](docs/requirements.md) prioritize
-phone-only Sites installation, evidence quality and tokens per supported
+deployment and execution on Sites, evidence quality and tokens per supported
 correct answer. See the [Phase 0 measurements](docs/phase-0.md) for the
 first comparison with RustXNG, its limits and the criteria for considering
-an existing search backend. Phone-only deployment and end-to-end token
-savings still need validation.
+an existing search backend. See the [P0 follow-up](docs/p0-results.md) for the live Sites trial and token counts. Model usage per supported answer remains unmeasured.
+
+## Run inside ChatGPT Sites
+
+The agent can deploy and run the service on a new private Site. You can use
+any ChatGPT client with the required capabilities. You do not need to supply
+a computer, keep a process running or operate a server.
+
+Example instruction for an authorized deployment
+
+> Set up https://github.com/Unjuno/LocalSearch-MCP as a new owner-private ChatGPT Site.
+> Follow AGENTS.md, use a new independent database, keep existing Sites and
+> personal data unchanged, and verify the actual MCP tools after deployment.
+
+Use the native Sites integration. It must be available to the requester.
+[Detailed Sites workflow](docs/chatgpt-sites.md) specifies registration,
+owner-only access, the host manifest, migrations, build, and MCP connection.
+The repository does not contain a Site ID or a deployment credential.
 
 ## Quick start: local machine
 
@@ -51,19 +67,12 @@ By default no outbound Web is enabled locally. Explicitly enable it with
 `npm start -- --web` after reviewing provider terms. Web tools may be partially
 available; provider HTTP restrictions and usage limits are respected.
 
-## Quick start: ChatGPT Sites
+## Optional lean interface
 
-Once licensing and deployment validation are complete, give an agent this prompt
-with the repository URL:
-
-> Set up this LocalSearch MCP repository as a new owner-private ChatGPT Site.
-> Follow AGENTS.md, use a new independent database, keep existing Sites and
-> personal data unchanged, and verify the actual MCP tools after deployment.
-
-Use the native Sites integration. It must be available to the requester.
-[Detailed Sites workflow](docs/chatgpt-sites.md) specifies registration,
-owner-only access, the host manifest, migrations, build, and MCP connection.
-The repository does not contain a Site ID or a deployment credential.
+For read-only search use `npm start -- --lean`. To enable public Web queries
+explicitly, use `npm start -- --web --lean`. For a new private Site set
+`MCP_PROFILE=lean` before deploying. See [tools and response format](docs/chatgpt-sites.md#lean-profile).
+The default 20-tool interface is unchanged.
 
 ## Initial index and operation
 

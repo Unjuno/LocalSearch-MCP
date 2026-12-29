@@ -1,1 +1,6 @@
-export type Bindings = { DB: D1Database; WEB_ENABLED?: boolean; ABLATION?: boolean };
+export type Bindings = {
+  DB: D1Database;
+  WEB_ENABLED?: boolean;
+  ABLATION?: boolean;
+  MCP_PROFILE?: "lean" | "full";
+};

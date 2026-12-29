@@ -8,7 +8,8 @@ import {publicFetch} from "./egress.mjs";
 const root=fileURLToPath(new URL("../../",import.meta.url));
 const options=process.argv.slice(2);
 const web=options.includes("--web");
-if(options.some(x=>x!=="--web"))throw Error("Only --web is supported");
+if(options.some(x=>x!=="--web"&&x!=="--lean"))throw Error("Only --web and --lean are supported");
+const profile=options.includes("--lean")?"lean":"full";
 const state=resolve(process.env.LOCALSEARCH_STATE??join(root,".local"));
 const port=Number(process.env.LOCALSEARCH_PORT??8765);
 if(!Number.isInteger(port)||port<0||port>65535)throw Error("Invalid port");
@@ -26,7 +27,7 @@ const databasePath=join(state,"search.sqlite");
 try{if(!lstatSync(databasePath).isFile()||lstatSync(databasePath).isSymbolicLink())throw Error("Unsafe database file")}catch(e){if(e.code!=="ENOENT")throw e}
 const database=openDatabase(databasePath);
 const subject="local-owner";
-const env={DB:database.DB,ABLATION:!web && process.env.LOCALSEARCH_ABLATION==="1",WEB_ENABLED:web,OWNER_SUBJECT:subject,AUTH:{verify:async(req)=>{
+const env={DB:database.DB,MCP_PROFILE:profile,ABLATION:!web && process.env.LOCALSEARCH_ABLATION==="1",WEB_ENABLED:web,OWNER_SUBJECT:subject,AUTH:{verify:async(req)=>{
  const a=Buffer.from(req.headers.get("authorization")??"","utf8"),b=Buffer.from("Bearer "+token);
  return a.length===b.length&&timingSafeEqual(a,b)?subject:null;
 }}};

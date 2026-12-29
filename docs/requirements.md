@@ -6,11 +6,11 @@
 
 ## 1. Product decision
 
-A user with a smartphone and access to ChatGPT Sites should be able to give an agent the repository URL and one instruction, then use an independent, owner-only search service. A local installation remains available. The agent should retrieve primary sources, present the passages that support an answer and reuse authorized material in later investigations.
+A user with access to ChatGPT Sites should be able to give an agent one instruction containing the repository URL, then deploy and run an independent, owner-only search service on Sites. A local installation remains available. The agent should retrieve primary sources, present the passages that support an answer and reuse authorized material in later investigations.
 
 We will measure three reasons to choose it over built-in search or a separate search engine.
 
-- **Zero-PC deployment.** Can a user complete installation on a phone, without editing code, operating a terminal or running a server?
+- **Zero-PC deployment and execution.** Can Sites run search, source retrieval and quote verification without the user providing a computer, always-on process or server? Any client device qualifies. Users should never need to edit code or run terminal commands.
 - **Search quality.** Can the agent find evidence in Japanese and English, answer accurately and withhold unsupported answers?
 - **Token efficiency.** Can it produce equally reliable answers with fewer total tokens, including the cost of follow-up searches?
 
@@ -22,7 +22,7 @@ Repeated research should get faster and cheaper without sacrificing freshness. R
 
 | ID | Requirement | Target |
 | --- | --- | --- |
-| R1.1 | Zero-PC installation | Complete the Sites workflow using a smartphone alone |
+| R1.1 | Zero-PC deployment and execution | A new owner-private Site runs MCP search, source retrieval and quote verification with no user-hosted process |
 | R1.2 | Natural-language start | One initial instruction with the repository URL |
 | R1.3 | Manual code edits | Zero |
 | R1.4 | External API keys supplied by the user for core features | Zero |
@@ -31,7 +31,7 @@ Repeated research should get faster and cheaper without sacrificing freshness. R
 | R1.7 | Independence | Fresh identity and database, zero dependency on the developer’s live service |
 | R1.8 | Automated upgrades | Retain data and demonstrate rollback in an isolated installation |
 
-For an authorized [Sites trial](chatgpt-sites.md), confirm eligibility before starting and report unavailable access separately. Start timing at submission. Stop after confirming owner-only access, a fresh database, MCP connection, tool discovery, a real search, source extraction and citation verification. Count required platform approvals and their wait time. No additional setup instructions or PC interventions are allowed. Count failed, timed-out and assisted attempts in the denominator. Report the median of completed successes with the success rate, timeout and number of trials. A local build or simulated identity cannot qualify.
+For an authorized [Sites trial](chatgpt-sites.md), confirm eligibility before starting and report unavailable access separately. Start timing at submission. Stop after confirming owner-only access, a fresh database, MCP connection, tool discovery, a real search, source extraction and citation verification. Count required platform approvals and their wait time. Agents may build in managed environments. Requiring extra configuration instructions, local execution or hosting by the user disqualifies an attempt. The device used to send the request has no bearing on acceptance. Count failed, timed-out and assisted attempts in the denominator. Report the median of completed successes with the success rate, timeout and number of trials. A local build or simulated identity cannot qualify.
 
 ### R2 · Search and answers
 
@@ -97,7 +97,7 @@ Use [data boundaries](security.md) on every path, including optional backends. A
 
 | Priority | Work |
 | --- | --- |
-| P0 | Smartphone installation, strict per-model token budgets, unified requests, evidence-preserving compression, adaptive result counts, BM25F, embeddings and reranking |
+| P0 | Sites deployment and execution, strict per-model token budgets, unified requests, evidence-preserving compression, adaptive result counts, BM25F, embeddings and reranking |
 | P1 | Persistent index growth and incremental updates, reuse of approved research, contradiction detection and semantic claim verification |
 | P2 | Reduce storage and compute costs, including index compression |
 
@@ -129,7 +129,7 @@ Compare **RustXNG** for self-hosted retrieval, **Exa** for semantic Web search, 
 | Phase | Decision or deliverable |
 | --- | --- |
 | 0 | Establish comparable baselines and identify the strongest use case |
-| 1 | Demonstrate an independent, phone-only Sites installation |
+| 1 | Deploy and run on an independent Site with no user-supplied host |
 | 2 | Measure budgets, compression and interface reduction |
 | 3 | Improve evidence retrieval, source coverage and ranking |
 | 4 | Demonstrate repeat-use savings while retaining freshness |
@@ -138,4 +138,4 @@ Compare **RustXNG** for self-hosted retrieval, **Exa** for semantic Web search, 
 
 Continue the independent engine if it meets quality and token goals. If quality is comparable and installation is easier, specialize in deployment. If the advantage is confined to Japanese or specialist research, focus there. If RustXNG or another backend performs better overall, assess reuse against deployment limits, privacy, compatibility, operating cost and license terms before integration. Stop independent engine development if no meaningful advantage remains.
 
-Formal release requires evidence of phone-only deployment, direct RustXNG and Exa comparisons, competitive supported answers, at least 50% total-token savings, repeat-use improvements, leakage checks, an independently reproducible report, and an owner-approved license and security reporting channel. Existing [release checks](roadmap.md) still apply. Public announcements require a separate decision.
+Formal release requires evidence that Sites can deploy and run without a user-supplied host, direct RustXNG and Exa comparisons, competitive supported answers, at least 50% total-token savings, repeat-use improvements, leakage checks, an independently reproducible report, and an owner-approved license and security reporting channel. Existing [release checks](roadmap.md) still apply. Public announcements require a separate decision.

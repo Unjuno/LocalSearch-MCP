@@ -4,11 +4,11 @@
 
 **2026-12-29 JST · Pilot complete for two configurations. Competitive advantage remains unproven.**
 
-The strongest lead is bilingual retrieval over documents the owner controls. The Web run exposed poor availability and large responses even when no results were returned. Before changing the ranker, establish a healthy Web baseline. A phone-only installation and the cost of a correct, supported answer are still open.
+The strongest lead is bilingual retrieval over documents the owner controls. The Web run exposed poor availability and large responses even when no results were returned. Before changing the ranker, establish a healthy Web baseline. At that point, live Sites execution and cost per supported correct answer remained open. See the [P0 follow-up](p0-results.md).
 
 | Product decision | Evidence today | Decision |
 | --- | --- | --- |
-| R1 · Can a phone user set it up? | Five clean offline builds passed. Zero phone trials | UNCERTAIN |
+| R1 · Can Sites run it without a user-supplied host? | Five clean offline builds passed. Zero live trials in this initial pilot | UNCERTAIN |
 | R2 · Can it find the right material? | Local index 36/40 at five. Constrained public Web 2/100 | No general quality claim |
 | R3 · Does it save tokens per supported answer? | Counted tool schemas and returned JSON. No model usage or answer grading | UNCERTAIN |
 | Reuse RustXNG? | Stronger on this constrained Web run, weaker on the experimental document index | Evaluate a separate optional backend before integration |
@@ -77,9 +77,9 @@ Counts are median / p95, first pass only. RustXNG returned zero results for 32/4
 
 Only the first two rows are advertised interfaces. The remaining rows select existing definitions without changing the product. Tool count alone is a poor proxy. R3.3 requires a deployed, usable interface. Total tokens per supported correct answer require actual model usage and grading of final answers.
 
-## Phone-only readiness
+## Sites deployment readiness
 
-Five fresh source archives used cached packages and a placeholder project identifier. All passed offline setup, Sites packaging, migration parity and simulated identity and tool discovery. Median combined time was 4.855 seconds (range 4.560–5.581). Packaging alone had a median of 0.674 seconds. These are host-side checks. There were **zero phone trials**. Installation success and time on a phone remain unmeasured.
+Five fresh source archives used cached packages and a placeholder project identifier. All passed offline setup, Sites packaging, migration parity and simulated identity and tool discovery. Median combined time was 4.855 seconds (range 4.560–5.581). Packaging alone had a median of 0.674 seconds. These are host-side checks. This initial pilot had **zero live Sites trials**. It could not establish installation success or time.
 
 Phase 1 must record eligibility, initial instruction, elapsed time including approvals, manual interventions, owner-only access, independent storage, plugin connection and actual search, extraction and verification. Use a newly authorized private instance only. An installation failure stays in the denominator.
 

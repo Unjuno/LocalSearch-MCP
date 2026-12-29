@@ -10,9 +10,11 @@
 
 ## Development policy
 
-- Follow the adopted [Revision 2.0](docs/requirements.md) ([日本語](docs/requirements.ja.md)). Keep requirement IDs, thresholds and status synchronized. Track phone-only Sites deployment, retrieval and supported answers, and total tokens per supported correct answer separately.
+- Follow the adopted [Revision 2.0](docs/requirements.md) ([日本語](docs/requirements.ja.md)). Keep requirement IDs, thresholds and status synchronized. Track Sites deployment and execution without a user-hosted process, retrieval and supported answers, and total tokens per supported correct answer separately.
 - See [Phase 0](docs/phase-0.md) before proposing ranking or backend changes. Include credible reuse options such as RustXNG. Compare matched inputs and document coverage, access boundaries, maintenance and license constraints before adopting an integration.
 - Never send a private evaluation panel to a Web endpoint. The optional Web pilot only accepts the pinned public set. Avoid running it in routine setup and CI. Count partial and empty responses and report failures. A package build, tool payload or URL hit alone cannot certify the three product goals.
+
+Zero-PC concerns where the service runs. Accept any client device. Never ask about the device or require user terminal access. A managed build is allowed. Confirm processing on Sites through the new plugin, independent storage and actual evidence retrieval. Report install time separately from build and search times.
 
 ## Local deployment
 1. Verify Node.js 24+ with SQLite FTS5 and npm are available. Use the checked-in npm lockfile. Run `npm run setup` (or `npm run setup -- --offline` if packages are cached).
@@ -24,8 +26,10 @@
 1. Use the native Sites tools/skill; confirm this is a new Site and that its access policy permits only the requesting owner. Use the returned project ID from this registration only. New D1 data must be independent.
 2. Run `npm run setup`. Run `npm run build:sites -- --project-id <new-site-id>`. This locally creates the manifest and Worker server bundle. Do not use the generic/local worker entry for Sites.
 3. In the NEW private Site source repository, include the generated .openai/hosting.json (ignored in this portable repository, so add it explicitly), drizzle/ and the required source. Use the supported Sites source sync and deployment packaging workflow. Include the generated manifest, drizzle/ and dist/server/ in the deployment artifact. No local runtime state, .git, token, or personal document. Require owner-only access before any deployment. Never publish the portable source to GitHub as a side effect.
-4. After deployment, confirm successful status and correct private audience. Sites provisions its own D1 and creates the MCP plugin on publishing. Use the returned plugin connection, install/connect if required by the platform. Never invent an MCP connection or claim success based on build alone.
+4. After deployment, confirm successful status and correct private audience. Sites provisions its own D1 and creates the MCP plugin on publishing. Use the returned plugin connection, install/connect if required by the platform. Verify its exact identity even if an older similarly named plugin is present. Never invent an MCP connection or claim success based on build alone.
 5. Verify actual tools/list, index_stats (6 guides and 0 user documents initially, if untouched), search_catalog, search_local, search_web on a public question, then verify a relevant citation. If a permission or provider blocks a step, report exactly which step. Preserve the new deployment's private policy.
+
+For read-only clients, the optional lean profile exposes four local tools and adds four Web tools when enabled. Local flags are `--lean` and optionally `--web`. Set `MCP_PROFILE=lean` on the new Site before deployment to choose it. The default full interface remains available. Use the full profile for management or saved investigations.
 
 ## Acceptance
 - Local test: authenticated JSON-RPC requests, unauthenticated rejection, starter search, test document persistence across restart, and no unexpected network.

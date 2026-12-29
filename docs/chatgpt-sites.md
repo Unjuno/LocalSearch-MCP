@@ -1,6 +1,12 @@
 # ChatGPT Sites deployment (private instance)
 
-The portable repository is not a Site. This procedure requires the native
+Zero-PC means the user supplies no runtime host. The agent builds in a managed
+workspace. Sites runs the MCP handler and D1 stores the index and cache after
+the build workspace closes. Any supported ChatGPT client can issue the request.
+No client device check is needed. The root URL only reports service metadata.
+Use the Site's own connected MCP plugin for searches.
+
+The portable repository contains no deployed identity. This procedure requires the native
 Sites integration and permissions to register and deploy a new owner-private
 Site. Use its current documentation and tools. No preexisting Site identity,
 owner ID, database or credentials are required by the source.
@@ -11,7 +17,9 @@ owner ID, database or credentials are required by the source.
    it. If the audience is uncertain, resolve it before deployment.
 3. Build with `npm run build:sites -- --project-id <newly-returned-id>`.
    The command generates `.openai/hosting.json` with logical D1 binding DB,
-   MCP capability and no R2. It rejects an incompatible existing manifest.
+   MCP capability and no R2. It accepts an ID-only manifest persisted by registration or the same
+   complete manifest. A different ID, binding or extra configuration stops
+   preparation without overwriting it.
    It builds an ESM fetch handler at `dist/server/index.js`, its sibling
    chunks and a copy of the manifest at `dist/.openai/hosting.json`.
    No network, source synchronization or deployment is performed by the script.
@@ -27,7 +35,9 @@ owner ID, database or credentials are required by the source.
    Check whether it is installed/connected. If missing, follow the platform's
    plugin connection flow. No separate OAuth server or developer account is
    required by this source.
-7. Use actual MCP tools: discover, list, index_stats, search_local,
+7. Confirm the plugin belongs to the newly registered Site. An old tool list
+   may remain visible during refresh. Recheck in a fresh session if needed.
+   Verify discovery, tool count, index_stats, search_local,
    search_catalog, and a public search_web question in research mode. Confirm
    thread/body citations with verify; do not report an extract as a semantic
    answer without reviewing it. Confirm private access and that the initial
@@ -49,9 +59,34 @@ trust that header, and requires verified AUTH and OWNER_SUBJECT. Never deploy
 the Sites entry on an arbitrary public Worker or reverse proxy. Never relax
 the audience to make MCP installation work.
 
+## Lean profile
+
+Set the non-secret Site variable `MCP_PROFILE` to `lean` before deploying a
+new read-only search instance. Omit it for the default full profile. Upgrades
+and environment changes apply only to explicitly authorized Sites. Validate
+the resulting tool count after discovery refresh.
+
+| Profile | Available operations |
+| --- | --- |
+| Full | Original 20 tools, including owner management and saved investigations |
+| Lean local, no Web | `search_catalog`, `search_local`, `read_document`, `index_stats` |
+| Lean with Web, including Sites | Those four plus `search_web`, `read_web_page`, `extract`, `verify` |
+
+Only listed tools are callable. Search may initialize guides, cache public
+responses or record usage. Local document search stays offline. Web queries
+must be public. An administrator needs full mode to update the index.
+
+In lean mode, decode the JSON string in `result.content[0].text`. No duplicate
+`structuredContent` or output schema is supplied. Inputs keep the same names,
+constraints and required fields. Web rows keep rank order, excerpts, attribution,
+licenses and distinct provider URLs. A missing provider URL inherits the hit's
+`source` and an omitted row `stamp` inherits `retrieved_at`. Timing, scoring,
+planning and some quota details are omitted. Check partial status, failures,
+retry times, `agent.evidence` and the original context before answering.
+Use full mode for clients that require structured output.
+
 ## Verification status
 
-The migration SQL, archive layout and Worker entry are validated offline. The
-Sites gateway and D1 are simulated in tests; live deployment, runtime D1
-migration, sign-in and plugin connection must be verified in the requesting
-user's new Site. This review has not deployed or edited any live Site.
+The [P0 follow-up](p0-results.md) records a live owner-private installation,
+real gateway calls and D1-backed retrieval. Offline tests still simulate
+identity, denial and owner separation. Verify each new deployment independently.

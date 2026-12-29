@@ -1,6 +1,6 @@
 # Validation record
 
-Review date: 2026-12-29 (JST). Linux x86-64, Node.js 24.24.0, Node SQLite
+Initial offline review date: 2026-12-29 (JST). Linux x86-64, Node.js 24.24.0, Node SQLite
 with FTS5, npm lockfile. Package installation used the local npm cache without
 network. Startup tests used new temporary state and independent SQLite
 connections. No production configuration or personal data was used.
@@ -17,7 +17,7 @@ connections. No production configuration or personal data was used.
 | Local outbound guard | Default Web disabled; rejection tests for private IPs, HTTP and custom ports |
 | Index maintenance | Disposable v1 upgrade and batched backfill, revision conflict, update and deletion, scope and restart passed |
 | Primary refresh | Three simulated publishers, 304 validators, unchanged text, changed text and failure retention passed. The live local attempt stopped at DNS checks for all three sources |
-| Live Sites, live plugin and Web search provider | Not tested; approval required for any live Site changes. Provider terms/availability and real D1 migration need verification |
+| Live Sites, live plugin and Web search provider | See [P0 follow-up](p0-results.md) for a separate authorized private deployment, migration, fresh tool discovery and quote checks |
 | Performance | See [current ranking comparison](indexing.md) and [earlier measurements](performance.md). No production score attributed to this release |
 
 This is a review version, without a final license. Do not infer live availability

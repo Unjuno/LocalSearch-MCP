@@ -400,6 +400,53 @@ export async function reserve(
     .first();
   return !!result;
 }
+// Provider reports also enter the search cache. Never copy an arbitrary
+// exception name, message, host, address or response body into diagnostics.
+function providerFailure(error: unknown): string {
+  if (!(error instanceof Error)) return "provider_error";
+  if (error.name === "AbortError" || error.name === "TimeoutError") return "TimeoutError";
+  if (error instanceof SyntaxError) return "invalid_json";
+  if (/^http_[1-5][0-9]{2}$/.test(error.message)) return error.message;
+  switch (error.message) {
+    case "budget_limited":
+    case "service_lag":
+    case "unexpected_response":
+    case "response_too_large":
+    case "no_web_index":
+      return error.message;
+  }
+  // Node HTTPS reports a code directly. Some fetch implementations wrap it.
+  for (const cause of [error, error.cause]) {
+    if (!(cause instanceof Error) || !("code" in cause)) continue;
+    switch (cause.code) {
+      case "EAI_AGAIN":
+      case "ENOTFOUND":
+      case "EAI_FAIL":
+        return "dns_error";
+      case "LS_DNS_REJECTED":
+        return "dns_rejected";
+      case "LS_REDIRECT_BLOCKED":
+        return "redirect_blocked";
+      case "LS_RESPONSE_REJECTED":
+        return "response_rejected";
+      case "ETIMEDOUT":
+      case "UND_ERR_CONNECT_TIMEOUT":
+        return "TimeoutError";
+      case "ECONNREFUSED":
+      case "ECONNRESET":
+      case "EHOSTUNREACH":
+      case "ENETUNREACH":
+        return "connection_error";
+      case "CERT_HAS_EXPIRED":
+      case "DEPTH_ZERO_SELF_SIGNED_CERT":
+      case "ERR_TLS_CERT_ALTNAME_INVALID":
+      case "UNABLE_TO_VERIFY_LEAF_SIGNATURE":
+      case "UNABLE_TO_GET_ISSUER_CERT_LOCALLY":
+        return "tls_error";
+    }
+  }
+  return "provider_error";
+}
 async function provider(
   env: WebEnv,
   engine: Engine,
@@ -643,17 +690,7 @@ async function provider(
       })
       .filter((x: any): x is Hit => !!x);
   } catch (e) {
-    status = enough?.aborted
-      ? "early_stop"
-      : e instanceof Error && e.name === "AbortError"
-        ? "TimeoutError"
-        : e instanceof Error
-          ? /^(http_\d+|budget_limited|service_lag|unexpected_response|response_too_large|no_web_index)$/.test(
-              e.message,
-            )
-            ? e.message
-            : e.name
-          : "error";
+    status = enough?.aborted ? "early_stop" : providerFailure(e);
   }
   return {
     engine,

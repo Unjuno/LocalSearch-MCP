@@ -3,6 +3,9 @@
 import {lookup} from "node:dns/promises";
 import {request} from "node:https";
 import {isIP} from "node:net";
+function rejected(code,message){
+ return Object.assign(Error(message),{code});
+}
 export function publicV4(ip){
  if(isIP(ip)!==4)return false;
  const [a,b,c]=ip.split(".").map(Number);
@@ -22,7 +25,7 @@ export async function publicFetch(input,init={}){
  const signal=AbortSignal.any([init.signal??new AbortController().signal,AbortSignal.timeout(8000)]);
  const ips=await Promise.race([lookup(u.hostname,{all:true,family:4}),
    new Promise((_,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}))]);
- if(!ips.length||ips.some(x=>!publicV4(x.address)))throw Error("Non-public or missing DNS address");
+ if(!ips.length||ips.some(x=>!publicV4(x.address)))throw rejected("LS_DNS_REJECTED","Non-public or missing DNS address");
  signal.throwIfAborted();
  const pinned=ips[0].address;
  const headers={};
@@ -32,11 +35,11 @@ export async function publicFetch(input,init={}){
    const req=request(u,{method,headers,signal,agent:false,family:4,autoSelectFamily:false,
       lookup:(_host,opts,cb)=>opts?.all?cb(null,[{address:pinned,family:4}]):cb(null,pinned,4)},res=>{
      const status=res.statusCode??502;
-     if(status>=300&&status<400&&init.redirect!=="manual"){res.destroy();reject(Error("Redirect blocked"));return}
+     if(status>=300&&status<400&&init.redirect!=="manual"){res.destroy();reject(rejected("LS_REDIRECT_BLOCKED","Redirect blocked"));return}
      const len=Number(res.headers["content-length"]??0);
-     if(len>8*1024*1024||!["","identity"].includes(String(res.headers["content-encoding"]??""))){res.destroy();reject(Error("Response size/encoding rejected"));return}
+     if(len>8*1024*1024||!["","identity"].includes(String(res.headers["content-encoding"]??""))){res.destroy();reject(rejected("LS_RESPONSE_REJECTED","Response size/encoding rejected"));return}
      let size=0;const chunks=[];
-     res.on("data",chunk=>{size+=chunk.length;if(size>8*1024*1024){res.destroy(Error("Response too large"));return}chunks.push(chunk)});
+     res.on("data",chunk=>{size+=chunk.length;if(size>8*1024*1024){res.destroy(rejected("LS_RESPONSE_REJECTED","Response too large"));return}chunks.push(chunk)});
      res.on("error",reject);
      res.on("end",()=>{const h=new Headers();for(const [k,v]of Object.entries(res.headers))if(v!==undefined)h.set(k,Array.isArray(v)?v.join(", "):v);
        resolve(new Response([204,205,304].includes(status)?null:Buffer.concat(chunks),{status,headers:h}))});

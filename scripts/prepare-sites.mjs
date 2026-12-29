@@ -9,7 +9,15 @@ if((args.length!==2&&!(args.length===3&&["--catalog","--empty-catalog"].includes
 const manifest={project_id:project,d1:"DB",r2:null,capabilities:["mcp"]};
 try{
  const existing=JSON.parse(await readFile(".openai/hosting.json","utf8"));
- if(existing.project_id!==project||existing.d1!=="DB"||existing.r2!==null||existing.capabilities?.join()!=="mcp")throw Error("Existing Site manifest differs. Use a fresh checkout.");
+ // Registration can persist just the ID before the deployment build.
+ const keys = Object.keys(existing);
+ const identityOnly = keys.length === 1 && keys[0] === "project_id";
+ const matching = keys.length === Object.keys(manifest).length &&
+   existing.d1 === "DB" && existing.r2 === null &&
+   Array.isArray(existing.capabilities) && existing.capabilities.length === 1 &&
+   existing.capabilities[0] === "mcp";
+ if (existing.project_id !== project || !(identityOnly || matching))
+   throw Error("Existing Site manifest differs. Use a fresh checkout.");
 }catch(e){if(e.code!=="ENOENT")throw e}
 const build=spawnSync(process.execPath,["build.mjs",...args.slice(2)],{stdio:"inherit"});
 if(build.status!==0)process.exit(build.status??1);

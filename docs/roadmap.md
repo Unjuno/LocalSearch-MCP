@@ -18,8 +18,7 @@ release. Review gates must not be reported as passed without evidence.
 [Revision 2.0](requirements.md) · [日本語](requirements.ja.md) · [Phase 0](phase-0.md) · [測定記録](phase-0.ja.md)
 
 The table above tracks release review. Revision 2.0 sets development priorities
-and the evidence needed for each decision. The Phase 0 pilot leaves the live
-phone-only and supported-answer gates open.
+and the evidence needed for each decision. The [P0 follow-up](p0-results.md) documents execution on a new private Site. Repeated installation reliability and supported-answer quality remain open.
 
 ## Measurements
 
@@ -49,5 +48,5 @@ private paths and unintended runtime files before initial upload; no matches
 indicating credentials or production data were found. This is a limited static
 check, not an independent security assessment. Offline loopback authentication,
 persistence, simulated Sites scope isolation and mocked Web evidence checks passed.
-Online dependency vulnerability data, complete source provenance, real Sites
-gateway header integrity, provider terms and live network tests remain open.
+The [P0 follow-up](p0-results.md) adds live retrieval and Sites tests.
+Independent header integrity review, complete provenance and provider terms remain open.
