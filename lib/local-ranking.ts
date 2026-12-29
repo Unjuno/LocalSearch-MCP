@@ -67,7 +67,7 @@ type Occurrence = { start: number; end: number; term: string };
 const width = 190;
 const japanese = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]/u;
 let segmenter: Intl.Segmenter | undefined;
-function fold(body: string) {
+export function fold(body: string) {
   const normalized = body.normalize("NFKC");
   const text = normalized.toLowerCase();
   if (

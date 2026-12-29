@@ -8,15 +8,17 @@ connections. No production configuration or personal data was used.
 | Check | Result / scope |
 |---|---|
 | npm ci --offline, typecheck, build | Pass in fresh source checkout with cached packages |
-| Local HTTP | Actual loopback JSON-RPC, 17 tools, bearer authorization, denied forged identity and browser Origin |
+| Local HTTP | Actual loopback JSON-RPC, 20 tools, bearer authorization, denied forged identity and browser Origin |
 | Initial indexes | Six original project guides and 36 navigation metadata records; no preexisting user documents |
 | Persistence | Registered synthetic document retained across server restart; duplicate registration idempotent |
 | Sites packaging | Source manifest, independent D1 migration parity, ESM entry, split chunks and notices |
 | Sites authorization | Two simulated user scopes, missing identity rejected and cross-owner private document read refused |
 | Web evidence pipeline | Mock public provider, DNS, robots and page responses; search, extract and quote/hash match, no network |
 | Local outbound guard | Default Web disabled; rejection tests for private IPs, HTTP and custom ports |
-| Live Sites, live plugin and Web provider | Not tested; approval required for any live Site changes. Provider terms/availability and real D1 migration need verification |
-| Performance | See [local retrieval, catalog and mock-provider measurements](performance.md). No production score attributed to this release |
+| Index maintenance | Disposable v1 upgrade and batched backfill, revision conflict, update and deletion, scope and restart passed |
+| Primary refresh | Three simulated publishers, 304 validators, unchanged text, changed text and failure retention passed. The live local attempt stopped at DNS checks for all three sources |
+| Live Sites, live plugin and Web search provider | Not tested; approval required for any live Site changes. Provider terms/availability and real D1 migration need verification |
+| Performance | See [current ranking comparison](indexing.md) and [earlier measurements](performance.md). No production score attributed to this release |
 
 This is a review version, without a final license. Do not infer live availability
 or complete security from the development checks.

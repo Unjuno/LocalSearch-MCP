@@ -26,7 +26,7 @@ export async function publicFetch(input,init={}){
  signal.throwIfAborted();
  const pinned=ips[0].address;
  const headers={};
- for(const [k,v]of new Headers(init.headers)) if(["accept","user-agent","accept-language"].includes(k))headers[k]=v;
+ for(const [k,v]of new Headers(init.headers)) if(["accept","user-agent","accept-language","if-none-match","if-modified-since"].includes(k))headers[k]=v;
  headers["accept-encoding"]="identity";
  return new Promise((resolve,reject)=>{
    const req=request(u,{method,headers,signal,agent:false,family:4,autoSelectFamily:false,

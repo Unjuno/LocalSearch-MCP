@@ -1,5 +1,6 @@
 // Compare built checkouts. Only aggregate results go to stdout.
 // Each server receives documents and queries separately, never the labels.
+import { DatabaseSync } from "node:sqlite";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -12,12 +13,16 @@ import { createHash } from "node:crypto";
 function check(ok) {
   if (!ok) throw Error("Evaluation invariant failed");
 }
-async function launch(root) {
+async function launch(root, ablate) {
   const state = await mkdtemp(join(tmpdir(), "local-retrieval-"));
   const child = spawn(process.execPath, ["adapters/local/server.mjs"], {
     cwd: root,
     stdio: ["ignore", "pipe", "ignore"],
-    env: { LOCALSEARCH_PORT: "0", LOCALSEARCH_STATE: state },
+    env: {
+      LOCALSEARCH_ABLATION: ablate ? "1" : "0",
+      LOCALSEARCH_PORT: "0",
+      LOCALSEARCH_STATE: state,
+    },
   });
   const done = once(child, "exit");
   async function stop() {
@@ -54,7 +59,18 @@ async function launch(root) {
       check(response.ok && result && !result.isError);
       return JSON.parse(result.content[0].text);
     }
-    return { stop, call };
+    function logicalBytes() {
+      const db = new DatabaseSync(join(state, "search.sqlite"), { readOnly: true });
+      try {
+        return (
+          db.prepare("PRAGMA page_count").get().page_count *
+          db.prepare("PRAGMA page_size").get().page_size
+        );
+      } finally {
+        db.close();
+      }
+    }
+    return { stop, call, logicalBytes };
   } catch (e) {
     await stop();
     throw e;
@@ -87,8 +103,9 @@ function summarize(rows) {
   };
 }
 async function run() {
-  const [split = "final", baseline] = process.argv.slice(2);
+  const [split = "final", baseline, ablation] = process.argv.slice(2);
   check(["dev", "final"].includes(split));
+  check(!ablation || (ablation === "--ablate" && !!baseline));
   const raw = await text(process.stdin);
   const { docs, queries, negatives = [] } = JSON.parse(raw);
   const documents = new Map(docs.map((d) => [d.source, d.body.trim()]));
@@ -101,32 +118,51 @@ async function run() {
     );
   }
   const roots = baseline ? [resolve(baseline), process.cwd()] : [process.cwd()];
+  const arms = ablation
+    ? ["baseline", "bm25f", "semantic", "fusion", "auto"]
+    : baseline
+      ? ["baseline", "auto"]
+      : ["auto"];
   const servers = [];
   const runs = [];
+  const ingestion = [];
   const rounds = 4;
   try {
     for (const root of roots) {
-      const server = await launch(root);
+      const server = await launch(root, ablation && root === process.cwd());
       servers.push(server);
       const { call } = server;
       check((await call("index_stats")).mine === 0);
-      for (const { title, body, source } of docs)
+      const write = [];
+      for (const { title, body, source } of docs) {
+        const start = performance.now();
         check((await call("admin_index_document", { title, body, source })).created);
+        write.push(performance.now() - start);
+      }
+      ingestion.push({
+        build: baseline && servers.length === 1 ? "baseline" : "candidate",
+        median_ms: quantile(write, 0.5),
+        p95_ms: quantile(write, 0.95),
+        logical_bytes: server.logicalBytes(),
+      });
       check((await call("index_stats")).mine === docs.length);
-      runs.push({ rows: [], empty: 0, confident: 0 });
     }
+    for (const arm of arms) runs.push({ arm, rows: [], empty: 0, confident: 0 });
+    const host = (j) => (arms[j] === "baseline" ? servers[0] : servers.at(-1));
+    const options = (j) => (["baseline", "auto"].includes(arms[j]) ? {} : { ranking: arms[j] });
     for (let pass = 0; pass < rounds; pass++) {
       for (let i = 0; i < selected.length; i++) {
-        const { query, source, answer, lang } = selected[i];
-        const order = [...servers.keys()];
+        const { query, source, answer, lang, group } = selected[i];
+        const order = [...arms.keys()].map((j) => (j + i) % arms.length);
         if ((pass + i) % 2) order.reverse();
         for (const j of order) {
-          const { call } = servers[j];
+          const { call } = host(j);
           const start = performance.now();
           const { results, external_requests, sufficient } = await call("search_local", {
             query,
             limit: 5,
             mine: true,
+            ...options(j),
           });
           const ms = performance.now() - start;
           check(external_requests === 0 && results.length <= 5);
@@ -159,7 +195,7 @@ async function run() {
                   doc.body.includes(hit.snippet.replace(/^…|…$/g, "")),
               );
             }
-            runs[j].rows.push({ rank, excerpt, lang, sufficient, times: [] });
+            runs[j].rows.push({ rank, excerpt, lang, group, sufficient, times: [] });
           }
           const row = runs[j].rows[i];
           check(row.rank === rank && row.excerpt === excerpt);
@@ -167,9 +203,10 @@ async function run() {
         }
       }
     }
-    for (const [j, { call }] of servers.entries()) {
+    for (const j of arms.keys()) {
+      const { call } = host(j);
       for (const { query } of negatives) {
-        const r = await call("search_local", { query, limit: 5, mine: true });
+        const r = await call("search_local", { query, limit: 5, mine: true, ...options(j) });
         check(r.external_requests === 0);
         if (!r.results.length) runs[j].empty++;
         if (r.sufficient) runs[j].confident++;
@@ -178,8 +215,12 @@ async function run() {
   } finally {
     await Promise.all(servers.map((s) => s.stop()));
   }
-  const summary = runs.map(({ rows, empty, confident }) => {
-    const result = { all: summarize(rows) };
+  const summary = runs.map(({ arm, rows, empty, confident }) => {
+    const result = { arm, all: summarize(rows) };
+    for (const group of ["same", "cross"]) {
+      const sub = rows.filter((r) => r.group === group);
+      if (sub.length) result[group] = summarize(sub);
+    }
     for (const lang of ["ja", "en"]) {
       const sub = rows.filter((r) => r.lang === lang);
       if (sub.length && sub.length < rows.length) result[lang] = summarize(sub);
@@ -189,8 +230,9 @@ async function run() {
     return result;
   });
   const paired = {};
-  if (runs.length === 2) {
-    const [before, after] = runs;
+  if (runs.length >= 2) {
+    const before = runs[0],
+      after = runs.at(-1);
     for (const [metric, fn] of Object.entries({
       hit1: (r) => r.rank === 1,
       hit5: (r) => r.rank > 0,
@@ -212,6 +254,7 @@ async function run() {
         docs: docs.length,
         split,
         rounds,
+        ingestion,
         summary,
         paired,
       },

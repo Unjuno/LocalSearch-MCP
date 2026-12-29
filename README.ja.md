@@ -45,6 +45,9 @@ MCPは127.0.0.1のみで待ち受け、CLIはトークンを自動で読み込�
 - 初期文書6件はこのプロジェクト独自の案内です。最初の文書検索や件数確認時にFTS5へ登録します。
 - 初期URL目録36件は公開資料の入口で、本文や事実の根拠の代用にはなりません。
 - `search_local` と `search_catalog` は外部通信なし。
+- `search_local` の既定値は `auto` です。検索語と異なる文字種の登録文書がある場合、日英の概念辞書とBM25Fを使います。`ranking` に `classic` を指定すると従来のFTS5検索になります。
+- `admin_index_document` は同じ `key` で更新できます。旧版から移行した場合は `index_stats` の `pending_reindex` を確認し、残りがある間は `admin_reindex` を実行します。
+- 公開一次資料の定期取得は任意です。利用条件を確認して `npm start -- --web` で起動し、別の端末で `npm run sync:primary -- --watch` を実行します。通常の導入時には収集しません。[操作手順と比較結果](docs/indexing.md) を参照してください。
 - `search_local` は複数の検索語が集まる箇所を最大190 UTF-16コード単位で抜粋します。
   `read_document` の本文を `body.slice(snippet_start, snippet_end)` で切り出すと、
   表示用の省略記号を除いた原文になります。語の一致率だけで引用の妥当性は決まりません。

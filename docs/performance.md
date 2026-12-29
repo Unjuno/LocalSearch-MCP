@@ -1,5 +1,8 @@
 # Retrieval and service measurements
 
+For the newer field index and isolated bilingual evaluation, see [indexing](indexing.md).
+This page records the preceding iteration.
+
 Baseline [055d29f](https://github.com/Unjuno/LocalSearch-MCP/commit/055d29f506f5a945ce4072f9d79e6fd95b87a13b).
 All timings below come from a local Linux x86-64 VM, AMD EPYC 9V74, clock
 unavailable, Node 24.24.0, ICU 78.3, SQLite 3.54.1 with FTS5. CPU scheduling

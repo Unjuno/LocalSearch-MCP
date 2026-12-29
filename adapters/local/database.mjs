@@ -7,38 +7,86 @@ export function openDatabase(path) {
   db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;");
   db.exec("BEGIN IMMEDIATE");
   try {
-    const {user_version} = db.prepare("PRAGMA user_version").get();
-    if(user_version===0){
-      db.exec(readFileSync(fileURLToPath(new URL("../../migrations/0001_init.sql",import.meta.url)),"utf8"));
-      db.exec("PRAGMA user_version=1");
-    } else if(user_version!==1) throw Error("Unsupported schema version");
+    const { user_version } = db.prepare("PRAGMA user_version").get();
+    if (user_version === 0) {
+      db.exec(
+        readFileSync(
+          fileURLToPath(new URL("../../migrations/0001_init.sql", import.meta.url)),
+          "utf8",
+        ),
+      );
+    }
+    if (user_version === 0 || user_version === 1) {
+      db.exec(
+        readFileSync(
+          fileURLToPath(new URL("../../migrations/0002_fields.sql", import.meta.url)),
+          "utf8",
+        ),
+      );
+      db.exec("PRAGMA user_version=2");
+    } else if (user_version !== 2) throw Error("Unsupported schema version");
     db.exec("COMMIT");
-  } catch(e){db.exec("ROLLBACK");db.close();throw e}
-  function prepared(sql, args=[], stmt=db.prepare(sql)) {
-    const execute=()=>{
-      if(stmt.columns().length){
-        const results=stmt.all(...args);
-        return {success:true,results,meta:{changes:0}};
+  } catch (e) {
+    db.exec("ROLLBACK");
+    db.close();
+    throw e;
+  }
+  // Cache only static prepared SQL in this single-owner connection. Queries,
+  // text and credentials are never part of the cache key.
+  const statements = new Map();
+  function compile(sql) {
+    const found = statements.get(sql);
+    if (found) return found;
+    if (statements.size >= 64) statements.delete(statements.keys().next().value);
+    const value = db.prepare(sql);
+    const stmt = { value, reads: value.columns().length > 0 };
+    statements.set(sql, stmt);
+    return stmt;
+  }
+  function prepared(sql, args = [], stmt = compile(sql)) {
+    const execute = () => {
+      if (stmt.reads) {
+        const results = stmt.value.all(...args);
+        return { success: true, results, meta: { changes: 0 } };
       }
-      const r=stmt.run(...args);
-      return {success:true,results:[],meta:{changes:Number(r.changes),last_row_id:Number(r.lastInsertRowid)}};
+      const r = stmt.value.run(...args);
+      return {
+        success: true,
+        results: [],
+        meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) },
+      };
     };
     return {
-      bind:(...newArgs)=>prepared(sql,newArgs,stmt),
-      all:async()=>execute(),
-      run:async()=>execute(),
-      first:async(col)=>{const r=stmt.get(...args);return r===undefined?null:col===undefined?r:r[col]??null},
-      executeSync:execute,
+      bind: (...newArgs) => prepared(sql, newArgs, stmt),
+      all: async () => execute(),
+      run: async () => execute(),
+      first: async (col) => {
+        const r = stmt.value.get(...args);
+        return r === undefined ? null : col === undefined ? r : (r[col] ?? null);
+      },
+      executeSync: execute,
     };
   }
   // Synchronous work inside an atomic transaction. No await between statements.
-  const DB={
-    prepare:sql=>prepared(sql),
-    batch:async(items)=>{
+  const DB = {
+    prepare: (sql) => prepared(sql),
+    batch: async (items) => {
       db.exec("BEGIN IMMEDIATE");
-      try{const out=items.map(x=>x.executeSync());db.exec("COMMIT");return out}
-      catch(e){db.exec("ROLLBACK");throw e}
-    }
+      try {
+        const out = items.map((x) => x.executeSync());
+        db.exec("COMMIT");
+        return out;
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+    },
   };
-  return {DB,close:()=>db.close()};
+  return {
+    DB,
+    close: () => {
+      statements.clear();
+      db.close();
+    },
+  };
 }

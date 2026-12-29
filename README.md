@@ -62,8 +62,10 @@ The repository does not contain a Site ID or a deployment credential.
   first local search or index status request. Repeated initialization is safe.
 - A 36-entry original navigation catalog is bundled at build time. These are
   unverified descriptive URL labels, not page texts or a full Web index.
-- `search_local` searches registered text without any network use. It ranks
-  with FTS5 and selects a dense passage within 190 UTF-16 code units.
+- `search_local` stays offline. The default selects FTS5 or a field-aware
+  BM25F scorer with a local Japanese–English concept dictionary when the
+  owner's collection contains the other script. Set `ranking` to `classic` for FTS5 alone.
+  Excerpts span up to 190 UTF-16 code units.
   Use `read_document` and slice its body from `snippet_start` (inclusive)
   to `snippet_end` (exclusive) to recover the original excerpt without added
   ellipses. Coverage measures query-term overlap. Check context before citing.
@@ -71,7 +73,12 @@ The repository does not contain a Site ID or a deployment credential.
   keyword search when exploring partial matches.
 - `search_catalog` searches the URL/title index without any network use.
 - `admin_index_document` imports text the owner authorizes. `read_document`
-  retrieves the registered body and source.
+  retrieves the registered body and source. An optional stable `key` enables
+  updates. Check `index_stats.pending_reindex` after a schema upgrade.
+- [Persistent indexing and measurements](docs/indexing.md) covers updates,
+  deletion, backfill and opt-in public source refresh. The local watcher
+  requires `npm start -- --web` and a separate `npm run sync:primary -- --watch`.
+  No background fetch starts on installation.
 - `search_web` integrates public search providers; research mode proposes
   text-grounded evidence. Verify original-page context and quote matching.
   An exact text match does not establish truth.

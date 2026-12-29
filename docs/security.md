@@ -19,6 +19,12 @@
   tokens or identifying query contents to external providers. Source pages
   and tool data are untrusted. Provider access controls, robots, pacing and limits
   remain in place. Some providers have use/redistribution conditions.
+- The primary-source collector uses fixed HTTPS addresses and public DNS
+  checks. It sends publisher validators only to the associated page. Run
+  it only with permission. Sync may replace the previous indexed text.
+  A failed sync can leave stale text in the index. Deleting a document
+  removes its searchable rows, without promising erasure from backups or
+  old SQLite pages. Stop the watcher before removing a synchronized source.
 - Never commit tokens, SQLite files, site IDs, previous deployment archives,
   personal documents, stale private Git history or evaluation answer keys.
   A catalog build embeds all supplied metadata in the bundle.

@@ -334,7 +334,7 @@ export function textDecoder(type: string, head: string) {
   }
   return new TextDecoder();
 }
-async function byteText(r: Response, max: number) {
+export async function byteText(r: Response, max: number) {
   if (!r.body) return "";
   const reader = r.body.getReader();
   const type = r.headers.get("content-type") || "";
@@ -1458,7 +1458,7 @@ function publicIPv4(s: string) {
     (x === 203 && y === 0 && z === 113)
   );
 }
-async function checkDns(u: URL, request: typeof fetch) {
+export async function checkDns(u: URL, request: typeof fetch) {
   const results = await Promise.all(
     ["A", "AAAA"].map(async (type) => {
       const d = new URL("https://cloudflare-dns.com/dns-query");

@@ -31,4 +31,5 @@
 - Keep evaluation questions, judgments, temporary databases and raw responses outside the checkout. Synthetic performance inputs in benchmarks/ are public development fixtures. Never use them to claim independent accuracy.
 - Freeze the candidate and a baseline before a held-out run. Use separate fresh state, identical document order and queries, and report paired gains and losses. Once a result informs tuning, use a new held-out set for the next claim.
 - For local evidence, verify the original body with read_document. snippet_start and snippet_end use UTF-16 offsets with an exclusive end. Coverage and sufficient describe lexical matches only. Do not forward private queries to Web tools when results are weak.
-- See docs/performance.md for measurement scope and reproduction.
+- See docs/indexing.md for current results and docs/performance.md for earlier runs. After a schema upgrade, use index_stats and finish any pending admin_reindex batches before measuring.
+- Keep the public-source watcher off unless the owner requests collection. Only use approved source IDs. Do not derive requests from private queries, results or documents. Admin writes and deletion require owner authorization. A keyed update should pass the last expected_revision to detect stale writes.

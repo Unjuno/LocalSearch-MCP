@@ -17,10 +17,11 @@
   "scripts": {
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node build.mjs && node check.mjs && node tests/install.mjs",
+    "test": "node build.mjs && node check.mjs && node tests/install.mjs && node tests/indexing.mjs && node tests/primary.mjs",
     "start": "node adapters/local/server.mjs",
     "setup": "node scripts/setup.mjs",
     "build:sites": "node scripts/prepare-sites.mjs",
+    "sync:primary": "node scripts/sync-primary.mjs",
     "mcp": "node adapters/local/client.mjs"
   }
 }

@@ -26,7 +26,7 @@ const databasePath=join(state,"search.sqlite");
 try{if(!lstatSync(databasePath).isFile()||lstatSync(databasePath).isSymbolicLink())throw Error("Unsafe database file")}catch(e){if(e.code!=="ENOENT")throw e}
 const database=openDatabase(databasePath);
 const subject="local-owner";
-const env={DB:database.DB,WEB_ENABLED:web,OWNER_SUBJECT:subject,AUTH:{verify:async(req)=>{
+const env={DB:database.DB,ABLATION:!web && process.env.LOCALSEARCH_ABLATION==="1",WEB_ENABLED:web,OWNER_SUBJECT:subject,AUTH:{verify:async(req)=>{
  const a=Buffer.from(req.headers.get("authorization")??"","utf8"),b=Buffer.from("Bearer "+token);
  return a.length===b.length&&timingSafeEqual(a,b)?subject:null;
 }}};

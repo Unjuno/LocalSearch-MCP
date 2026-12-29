@@ -17,7 +17,7 @@ owner ID, database or credentials are required by the source.
    No network, source synchronization or deployment is performed by the script.
 4. Use the native source helper to synchronize this source to the *new* private
    Site repository. Explicitly add the generated .openai/hosting.json only there;
-   the portable repository ignores it. The migration under drizzle/ is schema-only.
+   the portable repository ignores it. Include both schema migrations and their journal under `drizzle/`.
    Prepare the matching deployment artifact with the manifest, drizzle/ and
    dist/server/. Include the third-party notices if distributing build artifacts.
    Do not include runtime state, tokens, local databases, or prior Site history.
@@ -32,6 +32,11 @@ owner ID, database or credentials are required by the source.
    thread/body citations with verify; do not report an extract as a semantic
    answer without reviewing it. Confirm private access and that the initial
    user-document count is zero prior to any user registration.
+
+On an authorized upgrade, check `index_stats.pending_reindex` and run
+`admin_reindex` until `remaining` reaches zero. For a new Site this should
+already be zero. Only call `admin_sync_primary` on an explicit owner request.
+The local watcher is a Node process and does not run inside this Worker.
 
 ## Identity boundary
 

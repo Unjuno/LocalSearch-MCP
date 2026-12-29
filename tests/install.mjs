@@ -29,7 +29,7 @@ try{
  assert.equal((await call(url,"wrong","tools/list",{})).status,403);
  assert.equal((await call(url,token,"tools/list",{},{origin:"https://example.org"})).status,403);
  assert.equal((await (await call(url,token,"server/discover",{})).json()).result.supportedVersions[0],"2026-07-28");
- assert.equal((await (await call(url,token,"tools/list",{})).json()).result.tools.length,17);
+ assert.equal((await (await call(url,token,"tools/list",{})).json()).result.tools.length,20);
  const denied=await (await call(url,token,"search_web",{query:"public test"})).json();
  assert.equal(denied.result.isError,true);
  assert.match(denied.result.content[0].text,/disabled/);

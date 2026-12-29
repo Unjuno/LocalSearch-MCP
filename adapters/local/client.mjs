@@ -9,5 +9,5 @@ if(!/^[a-f0-9]{64}$/.test(token)||!Number.isInteger(port)||port<1||port>65535)th
 const [name="tools/list",input="{}"]=process.argv.slice(2);
 const method=["tools/list","server/discover","ping","initialize"].includes(name)?name:"tools/call";
 const params=method==="tools/call"?{name,arguments:JSON.parse(input)}:JSON.parse(input);
-const r=await fetch("http://127.0.0.1:"+port+"/mcp",{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+const r=await fetch("http://127.0.0.1:"+port+"/mcp",{method:"POST",redirect:"error",signal:AbortSignal.timeout(90000),headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
 const d=await r.json();console.log(JSON.stringify(d,null,2));if(!r.ok||d.error||d.result?.isError)process.exitCode=1;
