@@ -2,8 +2,13 @@
 export const jp = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]/u;
 const words =
   /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー々]+|[\p{Script=Latin}\p{N}]+|[\p{L}]/gu;
+const firstWord = new RegExp(words.source, "u");
 export function normalize(s: string) {
   return s.normalize("NFKC").toLowerCase();
+}
+// Every match contributes at least one token, including a single Japanese character.
+export function hasToken(s: string) {
+  return firstWord.test(normalize(s));
 }
 export function tokens(s: string, query = false) {
   const out: string[] = [];

@@ -45,6 +45,7 @@ export function localPlan(terms: string[], rawQuery = "") {
   // FTS5 scores each query phrase separately. Include each literal English
   // term twice to favor the original spelling over its inflections.
   const query = [...forms.keys()];
+  const latinOnly = query.every((key) => /^[\p{Script=Latin}\p{N}]+$/u.test(key));
   if (forms.size > focus.length) query.push(...focus.filter((t) => /^[a-z]+$/.test(t)));
   const question =
     /[?？]|ですか|ますか|教えて|何時|いくら|いつ|どこ|^(?:what|where|which|when|how|why)\b/i.test(
@@ -59,7 +60,7 @@ export function localPlan(terms: string[], rawQuery = "") {
         !/^(?:many|much|would|could|should|please|tell)$/i.test(t),
     ),
   );
-  return { focus, forms, query, question, anchors };
+  return { focus, forms, query, question, anchors, latinOnly };
 }
 
 type Plan = ReturnType<typeof localPlan>;
@@ -87,21 +88,28 @@ export function fold(body: string) {
   return { text: folded, original: (offset: number) => bounds[offset] ?? body.length };
 }
 
-export function localPassage(body: string, title: string, plan: Plan) {
-  const { text, original } = fold(body);
+export function localPassage(body: string, title: string, plan: Plan, folded = fold(body)) {
+  const { text, original } = folded;
   const seen = new Set<string>();
   const events: Occurrence[] = [];
   const jpKeys: string[] = [];
-  const words = /[\p{Script=Latin}\p{N}]+|[\p{L}]/gu;
+  // A Latin/number query cannot match the single letters in the second
+  // alternative. Avoid allocating one match per Japanese character.
+  const words = plan.latinOnly
+    ? /[\p{Script=Latin}\p{N}]+/gu
+    : /[\p{Script=Latin}\p{N}]+|[\p{L}]/gu;
   for (const [key, term] of plan.forms) {
     if (japanese.test(key)) {
       jpKeys.push(key);
       if (title.includes(key)) seen.add(term);
     }
   }
-  for (const match of title.matchAll(words)) {
-    const term = plan.forms.get(match[0]);
-    if (term) seen.add(term);
+  const hasWords = plan.forms.size > jpKeys.length;
+  if (hasWords) {
+    for (let match; (match = words.exec(title)); ) {
+      const term = plan.forms.get(match[0]);
+      if (term) seen.add(term);
+    }
   }
   const inTitle = new Set(seen);
   const collect = (start: number, key: string, term: string) => {
@@ -109,8 +117,8 @@ export function localPassage(body: string, title: string, plan: Plan) {
     if (body.length > width)
       events.push({ start: original(start), end: original(start + key.length), term });
   };
-  if (plan.forms.size > jpKeys.length) {
-    for (const match of text.matchAll(words)) {
+  if (hasWords) {
+    for (let match; (match = words.exec(text)); ) {
       const term = plan.forms.get(match[0]);
       if (term && !japanese.test(match[0])) collect(match.index, match[0], term);
     }

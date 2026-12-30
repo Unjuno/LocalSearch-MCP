@@ -1,6 +1,6 @@
 import { fieldSearch } from "./field-search";
 import { localPassage, localPlan } from "./local-ranking";
-import { jp, tokens, normalize } from "./lexical";
+import { jp, tokens, normalize, hasToken } from "./lexical";
 export { tokens, normalize } from "./lexical";
 import { indexStatements, fingerprint, featureVersion } from "./fields";
 export function termList(s: string) {
@@ -35,7 +35,7 @@ export function article(value: Record<string, unknown>): Article {
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
       throw new Input("出典は http(s) URL または資料名を指定してください。");
   }
-  if (!tokens(body + title, true).length) throw new Input("索引に登録できる文字がありません。");
+  if (!hasToken(body + title)) throw new Input("索引に登録できる文字がありません。");
   return { title, body, source };
 }
 export const guides: Article[] = [];
@@ -242,16 +242,17 @@ export async function search(
           mine ? owner : guideOwner,
           terms,
           q,
-          auto ? 10 : window,
+          // Only non-leaders can be promoted. After window - keep distinct
+          // non-leaders the fixed five and the requested prefix are both full.
+          literal?.length ? window - keep : limit,
           requested,
-          !!literal?.length,
+          literal ? new Set(literal.slice(0, 5).map((x) => x.id)) : undefined,
         );
   const hits = literal ?? indexed ?? (await classic());
   if (literal && indexed) {
     // Only the leading five may influence promotion. A longer requested
     // list must not hide a translated match that also appears in its tail.
-    const leading = new Set(literal.slice(0, 5).map((x) => x.id));
-    const promoted = indexed.filter((x) => !leading.has(x.id)).slice(0, 5 - keep);
+    const promoted = indexed.slice(0, 5 - keep);
     const position = Math.min(literal.length, 5 - promoted.length);
     const tail = literal.splice(position);
     literal.push(...promoted);

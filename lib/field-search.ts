@@ -33,7 +33,7 @@ export async function fieldSearch(
   query: string,
   limit: number,
   mode: string,
-  hasLiteral = false,
+  leading?: ReadonlySet<number>,
 ) {
   const topics = mode === "bm25f" ? new Map<string, number>() : concepts(query);
   if (mode === "auto" && !topics.size) return null;
@@ -100,15 +100,19 @@ export async function fieldSearch(
     .all<Row>();
   const hits = [];
   for (const item of pool.results) {
-    const { body, matches, lexical, ...rest } = item;
-    const { incidental, ...span } = localPassage(body, normalize(item.title), plan);
-    if (!matches && incidental) continue;
+    // Filter after SQL's top ten so the candidate pool stays unchanged.
+    // The leading lexical hits always keep their original excerpts.
+    if (leading?.has(item.id)) continue;
     // With no literal anchor, avoid returning an unrelated hit for
     // a single generic concept in a multi-part question.
-    if (mode === "auto" && !hasLiteral && matches < 2 && plan.anchors.size >= 3) continue;
+    if (mode === "auto" && !leading?.size && item.matches < 2 && plan.anchors.size >= 3) continue;
+    const { body, matches, lexical, ...rest } = item;
+    const folded = fold(body);
+    const { incidental, ...span } = localPassage(body, normalize(item.title), plan, folded);
+    if (!matches && incidental) continue;
     const quote =
       matches && (!lexical || incidental || mode === "semantic") && body.length > 190
-        ? semanticWindow(body, topics, span)
+        ? semanticWindow(body, topics, span, folded)
         : span;
     hits.push({ ...rest, ...quote, kind: "local", concept_matches: matches });
     if (hits.length === limit) break;
@@ -117,8 +121,12 @@ export async function fieldSearch(
 }
 
 type Passage = Omit<ReturnType<typeof localPassage>, "incidental">;
-function semanticWindow(body: string, topics: Map<string, number>, fallback: Passage): Passage {
-  const { text, original } = fold(body);
+function semanticWindow(
+  body: string,
+  topics: Map<string, number>,
+  fallback: Passage,
+  { text, original }: ReturnType<typeof fold>,
+): Passage {
   const occurrences = conceptSpans(text).filter((x) => topics.has(x.key));
   if (!occurrences.length) return fallback;
   let best = 0,

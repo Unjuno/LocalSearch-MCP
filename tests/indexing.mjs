@@ -150,6 +150,29 @@ try {
       .first("n"),
     0,
   );
+  // The first five lexical hits repeat in the concept pool. The sixth
+  // lexical hit is still eligible for promotion, even at short limits.
+  const ids = [];
+  const translated = "資料".repeat(115) + "㍿の天気。";
+  for (let i = 0; i < 8; i++) {
+    const item = await rpc("admin_index_document", {
+      title: i < 6 ? "Weather" : "便覧",
+      body: i < 6 ? "Weather notes" : translated,
+      source: "Merge " + i,
+    }, "merge");
+    ids.push(item.id);
+  }
+  const query = "weather amber bronze cyan ivory";
+  const expected = [0, 1, 2, 5, 6, 3, 4, 7].map((i) => ids[i]);
+  const merged = await find(query, "auto", "merge");
+  assert.deepEqual(merged.map((hit) => hit.id), expected);
+  const excerpt = merged[4];
+  assert.equal(excerpt.snippet, "…" + translated.slice(excerpt.snippet_start, excerpt.snippet_end));
+  assert.ok(excerpt.snippet.includes("㍿の天気"));
+  for (let limit = 1; limit <= 10; limit++) {
+    const page = await rpc("search_local", { query, limit, mine: true }, "merge");
+    assert.deepEqual(page.results, merged.slice(0, limit));
+  }
   console.log(
     "PASS v1 migration, resumable indexing, conflict resolution, lexical and semantic persistence, deletion and owner scope",
   );
