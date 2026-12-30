@@ -61,29 +61,32 @@ const thesaurus = [
 const labels = new Map<string, string>();
 for (const group of thesaurus)
   for (const alias of group) labels.set(alias.toLowerCase(), group[0]);
-const alternatives = [...labels.keys()].sort((a,b) => b.length - a.length)
-  .map((v) => {
-    const w = v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return japanese.test(v) ? w : "(?<![a-z0-9_])" + w + "(?![a-z0-9_])";
-  });
-const conceptPattern = new RegExp(alternatives.join("|"), "giu");
+const aliases = [...labels.keys()].sort((a,b) => b.length - a.length);
+function alternatives(ja: boolean) {
+  return aliases.filter(v => japanese.test(v) === ja)
+    .map(v => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+}
+// Share one pair of word boundaries across all Latin alternatives. At the
+// same offset a mixed alias (web検索) can only be the longer of the two.
+const conceptPattern = new RegExp(alternatives(true) + "|(?<![a-z0-9_])(?:" +
+  alternatives(false) + ")(?![a-z0-9_])", "giu");
 const bitPattern = /\b(2|3|4|8|16|32|64|128)\s*(?:ビット|[- ]?bits?\b)/gi;
 function canonicalBits(text: string) {
   return text.replace(bitPattern, "$1-bit");
 }
-function conceptsOf(text: string): string[] {
+function conceptLabels(matches: string[]) {
   const out = new Set<string>();
-  for (const m of text.matchAll(conceptPattern)) {
-    const v = labels.get(m[0].toLowerCase());
+  for (const alias of matches) {
+    const v = labels.get(alias.toLowerCase());
     if (v) out.add(v);
   }
-  return [...out];
+  return out;
 }
 
 export function planQuery(q: string): SearchPlan {
   const raw = normalize(q), text = canonicalBits(raw);
   const ja = japanese.test(raw);
-  const concepts = conceptsOf(text);
+  const concepts = [...conceptLabels(text.match(conceptPattern) ?? [])];
   const native = ja ? compactJapanese(q) : undefined;
   // Keep unknown nouns and identifiers. Do not translate operators, explicit
   // phrases or URLs, or silently replace unrecognised queries with broad keywords.
@@ -134,8 +137,8 @@ function tokens(text: string): string[] {
   }
   return out;
 }
-function counts(values: string[], m: Counts = new Map(), weight = 1) {
-  for (const x of values) m.set(x, (m.get(x) ?? 0) + weight);
+function counts(values: string[], relevant: Set<string>, m: Counts = new Map(), weight = 1) {
+  for (const x of values) if (relevant.has(x)) m.set(x, (m.get(x) ?? 0) + weight);
   return m;
 }
 function lexicalScore(query: string[], doc: Counts, idf: Counts, relativeLength: number) {
@@ -194,20 +197,31 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
   const organization = new Set(raw.match(/[a-z][a-z0-9-]{2,}/g)?.filter(w=>!stopWords.has(w)&&!modifiers.has(w)) || []);
   const namedHost = raw.match(/\bsite:([a-z\d.-]+)/)?.[1]?.replace(/^www\./,"");
   const years = new Set(raw.match(/\b(?:19|20)\d{2}\b/g) ?? []);
+  const checkArchive = !explicitYear && !/過去|歴史|アーカイブ|archive|history/.test(raw);
   const paths = new Set<string>();
-  for (const item of items) {
-    try { const u=new URL(item.source); paths.add(u.hostname+u.pathname.replace(/\/$/,"")); }catch{}
-  }
+  const urls = items.map(item => {
+    try {
+      const u = new URL(item.source);
+      if (checkArchive) paths.add(u.hostname + u.pathname.replace(/\/$/,""));
+      return u;
+    } catch { return null; }
+  });
   const primary = [...new Set(tokens(raw))];
   const nativeWords = plan.native && plan.native !== query
     ? [...new Set(tokens(normalize(plan.native).toLowerCase()))] : [];
   const secondary = plan.expanded !== query && !japanese.test(plan.expanded) ? [...new Set(tokens(plan.expanded))] : [];
   const focus=focusTerms(nativeWords.length ? nativeWords : primary), translatedFocus=focusTerms(secondary);
+  // Keep the length of the entire token stream for BM25, but only count
+  // terms consulted by lexical scoring, native coverage or foreign coverage.
+  const relevant = new Set([...primary, ...secondary, ...focus, ...topicWords]);
   const single = primary.filter(t => [...t].length === 1 && japanese.test(t));
   const fast = mode.toLowerCase() === "fast";
   const deep = /^(?:deep|research)$/i.test(mode);
-  const encode = (s: string) => embedAliases(s.match(conceptPattern) ?? []);
-  const queryVector = deep && plan.concepts.length ? encode(canonicalBits(raw)) : null;
+  const useConcepts = !fast && plan.concepts.length > 0;
+  const queryVector = deep && useConcepts ? embedAliases(canonicalBits(raw).match(conceptPattern) ?? []) : null;
+  const draftPattern = /\b(?:draft|preliminary|proposed)\b|草案|暫定/;
+  const checkDraft = !draftPattern.test(raw);
+  const finalOrgs = new Set<string>();
   const frequency: Counts = new Map();
   let totalLength = 0, maxRrf = 0;
   const now = Date.now(), thisYear = new Date(now).getUTCFullYear();
@@ -216,7 +230,7 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
     const title = normalize(item.title.slice(0, 512)).toLowerCase();
     const body = normalize(item.snippet.slice(0, 1024)).toLowerCase();
     const heading = tokens(title), snippet = tokens(body);
-    const words = counts(heading, counts(snippet), 2.25);
+    const words = counts(heading, relevant, counts(snippet, relevant), 2.25);
     for (const term of single) {
       if (title.includes(term)) words.set(term, 2.25);
       else if (body.includes(term)) words.set(term, 1);
@@ -227,13 +241,16 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
     const rrf = Number.isFinite(item.score) ? Math.max(0,item.score) : 0;
     maxRrf = Math.max(maxRrf, rrf);
     let host = "", path="", parentAvailable=false, suspectCatalog=false;
-    try {
-      const u=new URL(item.source); host=u.hostname.replace(/^www\./, "");
+    const u = urls[index];
+    if (u) {
+      host=u.hostname.replace(/^www\./, "");
       path=u.pathname.toLowerCase();
-      const prefix=u.pathname.match(/^(.*)\/(?:19|20)\d{2}(?:\/|$)/)?.[1];
-      parentAvailable=prefix!=null && paths.has(u.hostname+prefix);
+      if (checkArchive) {
+        const prefix=u.pathname.match(/^(.*)\/(?:19|20)\d{2}(?:\/|$)/)?.[1];
+        parentAvailable=prefix!=null && paths.has(u.hostname+prefix);
+      }
       suspectCatalog=/^\?[\w-]{1,3}=\d{8,}$/.test(u.search)&&u.pathname==="/";
-    } catch { /* no host preference */ }
+    }
     const org=institution(host);
     const labelMatch=organization.has(org.split(".")[0]) &&
       !/^(?:docs|blog|info|org|news|gov|edu|www|data|search|web|online|science|space|download)\./.test(org);
@@ -243,11 +260,23 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
       coverage(translatedFocus,words,headingWords,pathWords)*.97,
       coverage(topicWords,words,headingWords,pathWords)*.99);
     const japaneseMatch=plan.japanese && japanese.test(title);
-    const matchedYears = (title+" "+path).match(/(?:^|[^\d])(?:19|20)\d{2}(?!\d)/g)?.map(x=>x.slice(-4))??[];
-    for(const m of path.matchAll(/\/((?:19|20)\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:\/|\.|$)/g))matchedYears.push(m[1]);
-    const yearMatch=years.size>0&&matchedYears.some(y=>years.has(y));
-    const dated=matchedYears.length>0&&matchedYears.every(y=>Number(y)<thisYear-1);
-    const concepts = !fast && plan.concepts.length ? new Set(conceptsOf(title + " " + body)) : new Set<string>();
+    const published = timeSensitive && item.published_at ? Date.parse(item.published_at) : NaN;
+    let yearMatch = false, dated = false;
+    if (years.size || (timeSensitive && !explicitYear && !Number.isFinite(published))) {
+      const matchedYears = (title+" "+path).match(/(?:^|[^\d])(?:19|20)\d{2}(?!\d)/g)?.map(x=>x.slice(-4))??[];
+      for(const m of path.matchAll(/\/((?:19|20)\d{2})(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:\/|\.|$)/g))matchedYears.push(m[1]);
+      yearMatch=years.size>0&&matchedYears.some(y=>years.has(y));
+      dated=matchedYears.length>0&&matchedYears.every(y=>Number(y)<thisYear-1);
+    }
+    // Sparse cosine uses canonical labels, while the neural model needs the
+    // original aliases in encounter order. Both can share a single scan.
+    const matches = useConcepts ? (title + " " + body).match(conceptPattern) : null;
+    const concepts = matches ? conceptLabels(matches) : null;
+    const concept = concepts ? cosine(plan.concepts, concepts) : 0;
+    const similarity = queryVector && matches && concepts?.size ?
+      embeddingCosine(queryVector, embedAliases(matches)) : null;
+    if (checkDraft && topical > .3 && /\b(?:final|approved|adopted)\b|最終|採択/.test(title))
+      finalOrgs.add(org);
     const academic = /(^|\.)(arxiv\.org|doi\.org|ac\.jp|edu|europepmc\.org)$/.test(host) ||
        /^(research|publications|journals?|proceedings)\./.test(host) ||
        item.providers.some(p=>["crossref","epmc","arxiv","openalex","datacite"].includes(p.engine));
@@ -260,10 +289,9 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
       agency ? (topic==="official"||topic==="news" ? .37 : .19) : 0,
       academic ? (topic==="academic" ? .37 : .10) : 0,
       documentation ? (topic==="code"||topic==="official" ? .35 : .13) : 0);
-    const archive=(parentAvailable || /\/(?:old|obsolete|legacy|deprecated)\//.test(path)) && !explicitYear && !/過去|歴史|アーカイブ|archive|history/.test(raw);
-    const headline=titleKey(title);
-    return {item, title, body, index, words, length, rrf, host, org, concepts, sourceStrength, archive,
-      suspectCatalog, topical, japaneseMatch, yearMatch, dated, headline};
+    const archive=checkArchive && (parentAvailable || /\/(?:old|obsolete|legacy|deprecated)\//.test(path));
+    return {item, title, body, index, words, length, rrf, host, org, concept, similarity, sourceStrength, archive,
+      suspectCatalog, topical, japaneseMatch, yearMatch, dated, published};
   });
   const idf: Counts = new Map();
   for (const t of new Set([...primary, ...secondary])) {
@@ -272,25 +300,22 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
   }
   const meanLength = Math.max(1,totalLength / items.length);
   const preferEntity = entity.length >= 3 && !otherLanguage && (japanese.test(entity) || entity.includes(" ")) && candidates.some(d=>d.topical>=.25 && d.title.includes(entity));
+  const rrfWeight = fast ? 0.45 : deep ? 0.18 : 0.25;
+  const conceptWeight = useConcepts ? (deep ? 0.28 : 0.21) : 0;
+  const freshWeight = timeSensitive ? 0.12 : 0;
+  const lexicalWeight = 1 - rrfWeight - conceptWeight - freshWeight - 0.1;
   const scored = candidates.map(d => {
     const bm25 = lexicalScore(primary, d.words, idf, d.length / meanLength);
     const variant = lexicalScore(secondary, d.words, idf, d.length / meanLength);
     const lexical = Math.max(bm25, 0.95 * variant);
-    const concept = cosine(plan.concepts, d.concepts);
+    const {concept, similarity, published} = d;
     const phrase = raw && d.title.includes(raw) ? 1 : raw && d.body.includes(raw) ? 0.5 : 0;
-    const published = d.item.published_at ? Date.parse(d.item.published_at) : NaN;
     const freshness = timeSensitive && published <= now ?
       Math.exp(-(now-published) / ((topic === "news" ? 7 : 90) * 86400000)) : 0;
-    const rrfWeight = fast ? 0.45 : deep ? 0.18 : 0.25;
-    const conceptWeight = !fast && plan.concepts.length ? (deep ? 0.28 : 0.21) : 0;
-    const similarity = queryVector && d.concepts.size ?
-      embeddingCosine(queryVector, encode(d.title + " " + d.body)) : null;
     // Reserve at most four points of the existing concept weight. If no
     // embedding is available, preserve the original sparse score exactly.
     const neuralWeight = similarity === null ? 0 : 0.04;
     const neural = Math.max(0, similarity ?? 0);
-    const freshWeight = timeSensitive ? 0.12 : 0;
-    const lexicalWeight = 1 - rrfWeight - conceptWeight - freshWeight - 0.1;
     const base = rrfWeight * (maxRrf ? d.rrf/maxRrf : 0) + (conceptWeight - neuralWeight) * concept + neuralWeight * neural +
       lexicalWeight * lexical + 0.1 * phrase + freshWeight * freshness;
     // Weight supporting evidence by coverage, never by the host alone.
@@ -298,8 +323,7 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
     const match=d.sourceStrength*relevance;
     const stale = timeSensitive && !explicitYear && (Number.isFinite(published) ?
       published < now-((topic==="news"?120:730)*86400000) : d.dated);
-    const draft = /\b(?:draft|preliminary|proposed)\b|草案|暫定/.test(d.title) && !/\b(?:draft|preliminary|proposed)\b|草案|暫定/.test(raw)
-       && candidates.some(other=>other.org===d.org && other.topical>.3 && /\b(?:final|approved|adopted)\b|最終|採択/.test(other.title));
+    const draft = finalOrgs.has(d.org) && draftPattern.test(d.title);
     const penalty = d.archive ? .38 : d.suspectCatalog ? .30 : stale ? .32 : draft ? .35 : 0;
     // Documents covering only generic query modifiers should not inherit a
     // large prior from a high rank in one loosely matching engine.
@@ -307,24 +331,30 @@ export function rerank<T extends Candidate>(query: string, items: T[], mode: str
     const language=d.japaneseMatch ? .055*relevance : 0;
     const year=d.yearMatch ? .10*relevance : 0;
     const entitySignal=!preferEntity ? 0 : d.title.includes(entity) ? .125*relevance : d.body.includes(entity) ? .02*relevance : -.36;
-    const labels=d.title.split(/\s*[|｜—–]\s*/);
-    const imprint = preferEntity && labels.length>1 && labels.at(-1)===entity &&
-      tokens(labels[0]).some(t=>focus.includes(t)&&!entity.includes(t)) ? .19*relevance : 0;
+    const parts=preferEntity ? d.title.split(/\s*[|｜—–]\s*/) : null;
+    const imprint = parts && parts.length>1 && parts.at(-1)===entity &&
+      tokens(parts[0]).some(t=>focus.includes(t)&&!entity.includes(t)) ? .19*relevance : 0;
     const adjusted=(grounded+(1-grounded)*Math.min(1,match+imprint+language+year+Math.max(0,entitySignal)))*(1-penalty)*(1+Math.min(0,entitySignal));
-    return {...d, base:adjusted, signals: {entity:round(entitySignal),imprint:round(imprint),source_match:round(match), url_penalty:penalty,
+    return {item:d.item, index:d.index, title:d.title, host:d.host, org:d.org, base:adjusted,
+      signals: {entity:round(entitySignal),imprint:round(imprint),source_match:round(match), url_penalty:penalty,
       coverage:round(d.topical), language:round(language), year:round(year), stale:stale?1:0,
       rrf:d.rrf, bm25:round(bm25), variant:round(variant),
-      cosine:round(concept), neural:round(neural), neural_weight:neuralWeight, phrase, freshness:round(freshness)}};
+      cosine:round(concept), neural:round(neural), neural_weight:neuralWeight, phrase, freshness:round(freshness), diversity:0}};
   }).sort((a,b) => b.base - a.base || a.index - b.index);
+  // Without diversity the rounded scores preserve the existing base order,
+  // including its tie-break for different bases that round to the same score.
+  if (fast) return scored.map(d => ({...d.item, score:round(d.base), signals:d.signals}));
   // Demote repeat hosts and matching headlines. Retain every provider and URL.
   const seen = new Map<string,number>(), groups = new Set<string>(), headlines = new Set<string>();
   return scored.map(d => {
     const count = seen.get(d.host) ?? 0;
     const repeat = d.host && count ? Math.min(.38,(deep ? .115 : .08) + (count-1)*.09) :
        d.org && groups.has(d.org) ? .05 : 0;
-    const duplicate = d.headline.length >= 8 && headlines.has(d.headline) ? .25 : 0;
-    seen.set(d.host, count+1); groups.add(d.org); headlines.add(d.headline);
-    const diversity = fast ? 0 : repeat + duplicate;
-    return {...d.item, score: round(d.base * (1 - diversity)), signals: {...d.signals, diversity}};
+    const headline = titleKey(d.title);
+    const duplicate = headline.length >= 8 && headlines.has(headline) ? .25 : 0;
+    seen.set(d.host, count+1); groups.add(d.org);
+    if (headline.length >= 8) headlines.add(headline);
+    d.signals.diversity = repeat + duplicate;
+    return {...d.item, score: round(d.base * (1 - d.signals.diversity)), signals:d.signals};
   }).sort((a,b) => b.score - a.score);
 }

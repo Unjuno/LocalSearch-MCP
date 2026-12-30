@@ -1,6 +1,7 @@
 """Shared deterministic lexical shortlist. No relevance grades influence selection."""
 import argparse
 from collections import defaultdict
+import gzip
 import hashlib
 import heapq
 import json
@@ -91,13 +92,39 @@ def shortlist(queries, corpus, seen):
         yield pack(key, query, [[item[2:] for item in sorted(h, reverse=True)] for h in heaps[key]])
 
 
-def japanese(args, queries, inventory):
-    files = ["mr.gz"] if args.name == "mrtydi" else [f"mir-{i}.gz" for i in range(14)]
-    plan = dict(n=len(queries), depth=DEPTH,
-                terms=list(weighted_terms(dict(enumerate(queries.values())))))
+def field_terms(queries):
+    """Query-independent weights. Preserve acronyms and short numbers."""
+    postings = defaultdict(list)
+    for key, query in enumerate(queries.values()):
+        terms = features(query)
+        terms.extend(re.findall(r"(?<![a-z0-9])[a-z0-9]{2,3}(?![a-z0-9])", query.lower()))
+        for term in dict.fromkeys(terms):
+            postings[term].append(key)
+    for term, keys in postings.items():
+        yield term, 1. if term.isascii() or len(term) == 3 else .65, keys
+
+
+def streamed(args, queries, inventory):
+    if args.fields:
+        version = subprocess.run([args.scanner, "--fields-version"], input=b"", capture_output=True,
+                                 check=True, timeout=10)
+        require(version.stdout.strip() == b"fields-v1")
+    terms = field_terms(queries) if args.fields else weighted_terms(dict(enumerate(queries.values())))
+    plan = dict(n=len(queries), depth=DEPTH, terms=list(terms), fields=args.fields)
+    require(plan["terms"])
     with tempfile.TemporaryDirectory() as tmp:
         ids = Path(tmp) / "inventory"
-        cmd = [args.scanner, ids, *(outside(args.root / path) for path in files)]
+        if args.name in ("mrtydi", "miracl"):
+            names = ["mr.gz"] if args.name == "mrtydi" else [f"mir-{i}.gz" for i in range(14)]
+            files = [outside(args.root / path) for path in names]
+        else:
+            files = [Path(tmp) / "documents.gz"]
+            with gzip.open(files[0], "wt", encoding="utf8", compresslevel=1) as rows:
+                for doc, title, text in documents(args.name, args.root):
+                    require(doc and isinstance(title, str) and isinstance(text, str))
+                    row = dict(docid=doc, title=title, text=text[:12288])
+                    rows.write(json.dumps(row, ensure_ascii=False) + "\n")
+        cmd = [args.scanner, ids, *files]
         with (Path(tmp) / "lanes").open("w+b") as lines:
             subprocess.run(cmd, input=json.dumps(plan).encode(), stdout=lines, stderr=subprocess.DEVNULL, check=True)
             lines.seek(0)
@@ -115,9 +142,10 @@ def main():
     parser.add_argument("name", choices=NAMES)
     parser.add_argument("root", type=outside)
     parser.add_argument("pool", type=outside)
-    parser.add_argument("--scanner", type=outside, help="Compiled streaming scanner for Japanese")
+    parser.add_argument("--scanner", type=outside, help="Compiled streaming scanner")
+    parser.add_argument("--fields", action="store_true", help="Two-pass field and passage experiment")
     args = parser.parse_args()
-    require(bool(args.scanner) == (args.name in ("miracl", "mrtydi")))
+    require(bool(args.scanner) == (args.fields or args.name in ("miracl", "mrtydi")))
     queries, labels = panel(args.name, args.root)
     if args.name == "plus":
         gold_q, gold = panel(args.name, args.root, True)
@@ -127,11 +155,13 @@ def main():
     os.umask(0o077)
     with args.pool.open("xb") as dest:
         inventory = {}
-        rows = (japanese(args, queries, inventory) if args.scanner
+        rows = (streamed(args, queries, inventory) if args.scanner
                 else shortlist(queries, documents(args.name, args.root), seen))
         for row in rows:
             if row is None:
-                needed = {d for rel in labels.values() for d in rel}
+                needed = {d for rel in labels.values() for d, grade in rel.items() if grade >= 0}
+                if args.name == "plus":
+                    needed.update(doc for rel in gold.values() for doc in rel)
                 with inventory["ids"].open(encoding="utf8") as ids:
                     for line in ids:
                         needed.discard(line.rstrip("\n"))
@@ -142,7 +172,7 @@ def main():
             dest.write(line)
         if not args.scanner:
             require(all(doc in seen for v in labels.values() for doc, grade in v.items() if grade >= 0))
-        if args.name == "plus":
+        if args.name == "plus" and not args.scanner:
             require(all(doc in seen for v in gold.values() for doc in v))
         footer = {"dataset": args.name, "documents": inventory.get("count", len(seen)), "queries": len(queries),
                   "pool_sha256": digest.hexdigest()}

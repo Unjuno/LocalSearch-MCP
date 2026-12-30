@@ -20,6 +20,8 @@
 | [FreshQA](https://github.com/freshllms/freshqa) TEST 500問、[BrowseComp](https://openai.com/index/browsecomp/) 1,266問 | FreshQA は Relaxed、Strict。BrowseComp は最終短答の同値性。検索順位から換算しない | コードはそれぞれ Apache-2.0、MIT 表示。外部シートの利用許諾は別確認。難読化済みファイルは行数確認と判定の照合に限定 |
 | 非公開セット | 独立担当が評価前に作成・固定した日英の設問と本文を使用 | 開発者・順位から隔離。既存設問との一致を検査し、調整に利用したら次回は差し替える |
 
+[候補生成・順位融合の比較と速度測定](STUDY.md) は任意の隔離実験。既定の評価と本番の検索設定には影響しない。
+
 ## 準備
 
 Linux x86-64、Node 24（SQLite FTS5）、Python 3.12、Rust、Git、C コンパイラ、tar を使用。パッケージ・データ取得とオフライン測定を分ける。以下はリポジトリのルートで実行する。BASE は測定前に固定した比較コミット。DATA、PRIVATE はチェックアウト外の非公開ディレクトリ。ソース、実行可能ファイルとも信頼できるローカルビルドだけを指定する。
