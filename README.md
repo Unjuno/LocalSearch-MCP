@@ -113,6 +113,8 @@ builds without catalog records. Use `admin_index_document` for private text.
 
 ## Measurements
 
+[Offline benchmark guide](benchmarks/external/README.md) (Japanese) covers pinned retrieval splits, overlap checks, independent questions, RustXNG comparisons and separate answer grading. No benchmark data is bundled.
+
 [Performance and tradeoffs](docs/performance.md) covers local retrieval,
 catalog latency and concurrent Web demands, including how to repeat the runs.
 

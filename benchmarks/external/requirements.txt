@@ -1,0 +1,2 @@
+pyahocorasick==2.2.0
+pyarrow==25.0.1
