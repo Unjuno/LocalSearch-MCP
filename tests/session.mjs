@@ -90,5 +90,27 @@ try {
     ["南海連邦の公用語は？",nation],
   ])assert.equal((await api.session(question,async()=>[record])).proposal,null);
   assert.match((await api.session("北海連邦の公用語は？",async()=>[nation])).proposal.answer,/英語/);
+  const askSchool="森川花子の出身高校は？";
+  const entry={id:510,title:"森川花子",body:"森川花子は若葉高校に入学した。"};
+  const retry=await api.session(askSchool,async(_,route)=>route==="relation"?[entry]:[person]);
+  assert.equal(retry.proposal?.answer,"若葉高校");
+  assert.ok(retry.trace.length<=5);
+  const full=await api.session(askSchool,async(_,route)=>{
+    assert.notEqual(route,"relation");
+    return Array.from({length:10},(_,i)=>({...person,id:i+(route==="raw"?0:10)}));
+  });
+  assert.equal(full.proposal,null);
+  const alias={id:511,title:"森川花子",body:"森川花子の別名は花里。"};
+  const linked={id:512,title:"花里",body:"花里は若葉高校に入学した。"};
+  const chain=await api.session(askSchool,async(_,route)=>route==="relation"?[linked]:[alias]);
+  assert.deepEqual(chain.proposal?.citations.map(c=>c.id),[511,512]);
+  for(const body of ["若葉高校に入学しなかった。","弟は若葉高校に入学した。","若葉高校に入学予定。"]){
+    assert.equal((await api.session(askSchool,async()=>[{...entry,body}])).proposal,null);
+  }
+  const clash=await api.session(askSchool,async()=>[entry,{...entry,id:513,body:"紅葉高校に入学した。"}]);
+  assert.equal(clash.proposal,null);
+  assert.equal(clash.status,"conflict");
+  const denied=await api.session(askSchool,async()=>[entry,{...entry,id:514,body:"若葉高校に入学したとの記述は誤り。"}]);
+  assert.equal(denied.proposal,null);
   console.log("PASS session group, citations, owner, conflict, reference and stale source");
 } finally { store.close() }

@@ -1,3 +1,4 @@
+import {recover,relationRequest} from "./recover";
 import {planFacts,chooseRoute,needsIndex} from "./session-plan";
 import {supportSet} from "./support";
 import {resolve} from "./resolve";
@@ -167,6 +168,7 @@ export async function session<T extends Doc>(q:string,lookup:(q:string,route:str
  }
  if(!original&&review.facts.length&&!(status==="candidate"&&review.proposal)&&!(status==="conflict"&&active.some(a=>a[2]==="料金"))){
   for(let pass=0;pass<2&&trace.length<5;pass++){
+   if(trace.length>=4&&relationRequest(q))break;
    if(!pass&&review.proposal)continue;
    const query=review.queries[pass].trim().slice(0,180);
    if(!query||trace.includes(query))continue;
@@ -240,6 +242,16 @@ export async function session<T extends Doc>(q:string,lookup:(q:string,route:str
   if(!source||!identityMatches(source,proposal)){
    proposal=null;
    missing.push("対象と属性の一致");
+  }
+ }
+ if(!proposal&&!blocked&&!multi&&!conflicts.length&&status!=="conflict"&&!joint?.roles.length){
+  const recovered=await recover(q,pool,read,trace);
+  if(recovered?.conflict){conflicts.push(recovered.conflict);status="conflict"}
+  if(recovered?.proposal){
+   review=collect([...pool.values()]);
+   const veto=review.facts.filter(f=>f.conflict);
+   if(veto.length){conflicts.push(...veto.map(f=>f.label));status="conflict"}
+   else proposal=recovered.proposal;
   }
  }
  const verified=scopedGroup?{...review,facts:[]}:review;
