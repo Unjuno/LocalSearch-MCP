@@ -1,0 +1,53 @@
+import {build} from "esbuild";
+import assert from "node:assert/strict";
+import {openDatabase} from "../adapters/local/database.mjs";
+const built=await build({define:{__LOCAL_CATALOG__:JSON.stringify("[]")},stdin:{contents:
+  'export * from "./lib/bridge"; export * from "./lib/core"; export * from "./lib/session"; export * from "./lib/session-contract";',
+  resolveDir:process.cwd()},bundle:true,platform:"node",format:"esm",write:false});
+const api=await import("data:text/javascript;base64,"+Buffer.from(built.outputFiles[0].contents).toString("base64"));
+const store=openDatabase(":memory:"),db=store.DB;
+async function query(owner,q){
+  const req=new Request("http://localhost/",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"search_local",
+      arguments:{query:"/session "+q,mine:true,limit:1}}})});
+  const out=await (await api.mcp(req,{DB:db,WEB_ENABLED:false},owner)).json();
+  assert(!out.result.isError,out.result.content[0].text);
+  const payload=JSON.parse(out.result.content[0].text);
+  assert.equal(payload.external_requests,0);
+  assert.equal(payload.session.routes[0],"raw");
+  assert.ok(payload.session.queries.length<=5);
+  return payload.session;
+}
+try {
+  const add=(title,body)=>api.insertDoc(db,"alice",{title,body,source:"manual"});
+  const r=await add("青空館 利用案内","🎫入場料は300円。");
+  await add("青空館 営業時間","開館は8:15です。");
+  const q="青空館の料金はいくら、開館は何時？";
+  const s=await query("alice",q);
+  assert.equal(s.audit.delivery_state,"GROUP_INCLUDED");
+  assert.equal(s.audit.citations.length,2);
+  for(const c of s.proposal.citations){
+    const d=await api.readDoc(db,"alice",c.id);
+    assert.equal(d.body.slice(c.start,c.end),c.quote);
+  }
+  assert.equal((await query("bob",q)).proposal,null);
+  const doc=await api.readDoc(db,"alice",r.id);
+  const snap=new Map([[r.id,{...doc,hash:doc.content_hash}]]);
+  assert(await api.validateScope(db,"alice","alice",snap));
+  assert(!await api.validateScope(db,"bob","bob",snap));
+  await add("青空館 別資料","入場料は400円。");
+  const c=await query("alice",q);
+  assert.equal(c.audit.evidence_state,"CONFLICT");
+  assert.equal(c.proposal,null);
+  assert.equal(c.facts.find(f=>f.conflict).opposing.length,2);
+  await api.removeDoc(db,"alice",r.id);
+  assert(!await api.validateScope(db,"alice","alice",snap));
+  const ctrl=api.controller(async query=>[{id:1,title:"a",body:query}]);
+  await ctrl.read("a","raw");
+  await assert.rejects(ctrl.read("b","subject"),/changed/);
+  const ref=await api.session("星空館の料金はいくら？",async()=>[{id:1,title:"星空館",body:"料金は別表2を参照。"}]);
+  assert(ref.routes.includes("reference"));
+  assert(ref.gaps.some(g=>g.reason==="SOURCE_MISSING"));
+  assert.equal(ref.proposal,null);
+  console.log("PASS session group, citations, owner, conflict, reference and stale source");
+} finally { store.close() }

@@ -1,4 +1,5 @@
-import {collect} from "./session-fields";
+import {controller,verifyGroup,referenceGap} from "./session-contract";
+import {reviewer} from "./session-fields";
 import {align,propose} from "./requirements";
 // Bounded read-only session. Unresolved and conflicting claims are never certified.
 type Doc={id:string|number,title:string,body:string};
@@ -24,7 +25,7 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  const birth=slots[0][0].test(q)&&/いつ|何年|何月|何日|when/i.test(q);
  const active=slots.filter(([r],i)=>r.test(q)&&(i!==0||birth)&&(i!==1||!birth));
  const wanted=axes.map(a=>a.findIndex(r=>r.test(q)));
- const pool=new Map<T["id"],T>(),trace:string[]=[];
+ const {pool,trace,routes,read,fill}=controller(lookup);
  let first:T[]=[];
  const inspect=(d:T)=>{
   const text=d.title+" "+d.body;
@@ -50,14 +51,14 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  };
  let status="unresolved",missing:string[]=[],conflicts:string[]=[],evidence:NonNullable<ReturnType<typeof inspect>["facts"][number]>[]=[];
  let ranked:T[]=[];
+ const inspected=new Map<Doc["id"],ReturnType<typeof inspect>>();
  for(let step=0;step<3;step++){
   const focus=birth?subject:name||subject;
   const query=(step===0?q:step===1?focus:[focus,...(missing.length?missing:conflicts),...q.match(/[一-龯]{2,}|[a-z]{5,}/gi)??[]].slice(0,6).join(" ")).trim().slice(0,step?30:180);
-  if(!query||trace.includes(query))break;
-  trace.push(query);
-  const batch=await lookup(query);if(!step)first=batch;
-  for(const d of batch)pool.set(d.id,d);
-  const rows=[...pool.values()].map(inspect);
+  if(!query||trace.includes(query))continue;
+  const batch=await read(query,["raw","subject","requirements"][step]);if(!step)first=batch;
+  for(const d of batch)if(!inspected.has(d.id))inspected.set(d.id,inspect(d));
+  const rows=[...inspected.values()];
   ranked=rows.map(x=>x.d);
   const eligible=rows.filter(x=>!x.negative&&(x.exact||x.identity));
   const choices=eligible.filter(x=>x.positive);
@@ -133,19 +134,25 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
   return p;
  };
  const original=scoped(top[0]);
- let review=collect(q,[...pool.values()]);
- const prior=new Map([...pool].map(([id,d])=>[id,d.body]));
+ const collect=reviewer(q);
+ let review=collect([...pool.values()]);
+ const ref=referenceGap(q,[...pool.values()]);
+ if(ref){
+  await read([ref,subject].join(" ").trim().slice(0,180),"reference");
+  review=collect([...pool.values()]);
+ }
+ // Use a remaining slot to seek counterevidence for a joint answer.
+ if(review.facts.length>1&&review.proposal&&trace.length<5){
+  await read(review.queries[1].trim().slice(0,180),"countercheck");
+  review=collect([...pool.values()]);
+ }
  if(!original&&review.facts.length&&!(status==="candidate"&&review.proposal)&&!(status==="conflict"&&active.some(a=>a[2]==="料金"))){
   for(let pass=0;pass<2&&trace.length<5;pass++){
    if(!pass&&review.proposal)continue;
    const query=review.queries[pass].trim().slice(0,180);
    if(!query||trace.includes(query))continue;
-   trace.push(query);
-   for(const d of await lookup(query)){
-    if(prior.has(d.id)&&prior.get(d.id)!==d.body)throw new Error("Source changed during review");
-    prior.set(d.id,d.body);pool.set(d.id,d);
-   }
-   review=collect(q,[...pool.values()]);
+   await read(query,pass?"countercheck":"missing");
+   review=collect([...pool.values()]);
   }
  }
  const contradictory=review.facts.filter(f=>f.conflict).map(f=>f.label);
@@ -158,9 +165,22 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  const blocked=disagreement||contradictory.length>0||status==="conflict"&&!dated;
  const fallback=alternatives.length===1&&!/創業者|設立者|創始者|発見者|発祥|大学|学歴|誰|何人/.test(q)?alternatives[0]:null;
  const multi=review.facts.length>1;
- const proposal=blocked?null:multi?review.proposal:original??accepts(review.proposal)??fallback;
+ let proposal=blocked?null:multi?review.proposal:original??accepts(review.proposal)??fallback;
+ let {gaps}=verifyGroup(q,pool,review,proposal);
+ if(ref&&referenceGap(q,[...pool.values()]))gaps.push({role:ref,reason:"SOURCE_MISSING"});
+ if(gaps.some(g=>g.reason==="CONDITION_UNKNOWN"||g.reason==="SOURCE_MISSING"||g.reason==="VERSION_INVALID"||g.reason==="SUPPORT_INCOMPLETE")||
+    (multi&&gaps.length)){
+    proposal=null;
+    missing.push(...gaps.map(g=>g.role));
+ }
  if(!proposal&&review.missing.length)missing=[...new Set([...missing,...review.missing])];
  if(!proposal&&status==="candidate")status="unresolved";
- if(proposal){status="candidate";missing=[];conflicts=[]}
- return {facts:review.facts,promotion,proposal,before,ranked:top,first,trace,status,missing,conflicts,evidence};
+ if(proposal){
+  status="candidate";missing=[];conflicts=[];
+  // A separate exact proposal can satisfy a single untyped lexical hint.
+  gaps=gaps.filter(g=>g.reason!=="VALUE_MISSING");
+ }
+ for(const role of conflicts)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONFLICT"});
+ for(const role of missing)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONTEXT_MISSING"});
+ return {routes,gaps,facts:review.facts,promotion,proposal,before,ranked:fill(top),first,trace,status,missing,conflicts,evidence};
 }

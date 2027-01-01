@@ -134,3 +134,11 @@ are separate acceptance tests. See [validation](docs/validation.md).
 License pending owner decision. No redistribution permission is granted by this
 review package. See [provenance](data/PROVENANCE.md),
 [third-party notices](docs/third-party.md), and [security](docs/security.md).
+
+### Local session evidence
+
+Use `search_local` with a query prefixed by `/session `. Inspect `session.audit` for
+independent evidence, stop and delivery states, gaps and revision-bound UTF-16
+citation ranges. GROUP_INCLUDED means the proposed citation group is present,
+not that the answer has been certified. Check the original passages. Search
+remains local with up to five lookups and twenty distinct documents per call.

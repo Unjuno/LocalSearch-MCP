@@ -1,3 +1,4 @@
+import {validateScope,delivery,type Snapshot} from "./session-contract";
 import { session } from "./session";
 import { getManaged, putManaged } from "./managed";
 import { pendingCount, rebuildBatch } from "./fields";
@@ -345,7 +346,7 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
         if(!q)throw new Input("検索語を指定してください。");
         const start=Date.now();
         let truncated=false;
-        const cache=new Map<number,{body:string,stamp:string}>();
+        const cache=new Map<number,Snapshot>();
         const limit=Number(args.limit??10);
         const cross=await ensureStarter(db,owner,q);
         const ranking=args.ranking==="classic"||!cross?"classic":"auto";
@@ -359,7 +360,7 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
               if(cache.size>=20){truncated=true;continue;}
               const raw=await readDoc(db,owner,hit.id);
               if(args.mine&&raw.guide)throw new Input("資料の範囲が変わりました。");
-              doc={body:String(raw.body),stamp:String(raw.stamp)};
+              doc={body:String(raw.body),stamp:String(raw.stamp),revision:Number(raw.revision),hash:raw.content_hash==null?null:String(raw.content_hash)};
               cache.set(hit.id,doc);
             }
             if(doc.stamp!==hit.stamp)throw new Input("資料が変更されました。再検索してください。");
@@ -367,6 +368,9 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
           }
           return rows;
         });
+        if(!await validateScope(db,owner,args.mine?owner:guideOwner,cache))
+          throw new Input("資料の版または参照範囲が変わりました。再検索してください。");
+        const audit=delivery(plan,truncated,cache);
         const {ranked,first,trace,...details}=plan;
         if(truncated){
           details.proposal=null;
@@ -375,7 +379,7 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
         }
         const ordered=!truncated ? ranked : [...first,...ranked.filter(r=>!first.some(h=>h.id===r.id))];
         if(truncated)details.promotion=null;
-        return {results:ordered.slice(0,limit).map(x=>x.hit),session:{...details,truncated,queries:trace,reads:cache.size},
+        return {results:ordered.slice(0,limit).map(x=>x.hit),session:{...details,audit,truncated,queries:trace,reads:cache.size},
           sufficient:false,ranking,mode:"local_only",external:[],external_requests:0,latency_ms:Date.now()-start};
       }
       const hasOther = await ensureStarter(db, owner, String(args.query));
