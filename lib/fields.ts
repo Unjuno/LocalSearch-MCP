@@ -1,10 +1,11 @@
+import {semanticTerms} from "./semantic-index";
 import {headingMask} from "./context";
 import type { Article } from "./core";
 import { jp, normalize, foldedTokens } from "./lexical";
 import { concepts } from "./concepts";
 
 import { type Fact, extractFacts, changed, unpack, type Previous, factKeys } from "./facts";
-export const featureVersion = 12;
+export const featureVersion = 13;
 export async function fingerprint({ title, source, body }: Article) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -32,6 +33,7 @@ export function indexStatements(db: D1Database, owner: string, marker: string, d
   const heading=concepts(t,true);
   for (const [key, n] of heading) add(":" + key, stride * n);
   for (const [key, n] of concepts(b,true)) add(":" + key, n);
+  for (const key of semanticTerms(doc.title,doc.body)) terms[key]=1;
   const cached=previous?.feature_version===featureVersion?previous:null;
   const extracted:Fact[]=[];
   const data=cached?changed(doc.body,cached):extractFacts(doc.body,extracted);

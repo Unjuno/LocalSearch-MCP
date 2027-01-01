@@ -1,3 +1,4 @@
+import {sourceIndex,fuseNames} from "./session-index";
 import {evaluatePanel} from "./panel";
 import {validateScope,delivery,type Snapshot} from "./session-contract";
 import { session } from "./session";
@@ -351,11 +352,12 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
         const limit=Number(args.limit??10);
         const cross=await ensureStarter(db,owner,q);
         const ranking=args.ranking==="classic"||!cross?"classic":"auto";
-        const plan=await session(q,async query=>{
+        const plan=await session(q,async (query,route)=>{
           const useAuto=args.ranking!=="classic"&&await ensureStarter(db,owner,query);
-          const found=await search(db,owner,{query,limit:10,mine:args.mine,ranking:useAuto?"auto":"classic"},false,fetch,false,!useAuto&&args.ranking!=="classic");
+          const found=await search(db,owner,{query,limit:10,mine:args.mine,ranking:route==="indexed-gap"&&args.ranking!=="classic"?"fusion":useAuto?"auto":"classic"},false,fetch,false,!useAuto&&args.ranking!=="classic");
           const rows=[];
-          for(const hit of found.results){
+          const hits=route==="indexed-gap"&&args.ranking!=="classic"?await fuseNames(db,owner,query,found.results):found.results;
+          for(const hit of hits){
             let doc=cache.get(hit.id);
             if(!doc){
               if(cache.size>=20){truncated=true;continue;}
@@ -365,10 +367,10 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
               cache.set(hit.id,doc);
             }
             if(doc.stamp!==hit.stamp)throw new Input("資料が変更されました。再検索してください。");
-            rows.push({id:hit.id,title:hit.title,body:doc.body,hit});
+            rows.push({id:hit.id,title:hit.title,body:doc.body,revision:doc.revision,hit});
           }
           return rows;
-        });
+        },sourceIndex(db,owner,(doc:{id:number})=>doc.id));
         if(!await validateScope(db,owner,args.mine?owner:guideOwner,cache))
           throw new Input("資料の版または参照範囲が変わりました。再検索してください。");
         const audit=delivery(plan,truncated,cache);
@@ -380,7 +382,7 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
         }
         const ordered=!truncated ? ranked : [...first,...ranked.filter(r=>!first.some(h=>h.id===r.id))];
         if(truncated)details.promotion=null;
-        return {results:ordered.slice(0,limit).map(x=>x.hit),session:{...details,audit,truncated,queries:trace,reads:cache.size},
+        return {results:ordered.slice(0,limit).map(x=>x.hit),session:{...details,support:truncated?undefined:details.support,audit,truncated,queries:trace,reads:cache.size},
           sufficient:false,ranking,mode:"local_only",external:[],external_requests:0,latency_ms:Date.now()-start};
       }
       const hasOther = await ensureStarter(db, owner, String(args.query));

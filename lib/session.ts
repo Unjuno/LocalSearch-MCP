@@ -1,3 +1,7 @@
+import {planFacts,chooseRoute,needsIndex} from "./session-plan";
+import {supportSet} from "./support";
+import {resolve} from "./resolve";
+import type {SemanticIndex} from "./semantic-index";
 import {matchClaim,gapQuery} from "./claim";
 import {typedSentence} from "./typed";
 import {controller,verifyGroup,referenceGap} from "./session-contract";
@@ -21,7 +25,8 @@ const axes=[
  [/\b(?:last show|final performance|late)\b/i,/matinee|afternoon/i],
  [/\b(?:still on|lengths? left)\b/i,/\bbare\b|completely empty/i]
 ];
-export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise<T[]>){
+export async function session<T extends Doc>(q:string,lookup:(q:string,route:string)=>Promise<T[]>,
+ getIndex?:(docs:T[])=>Promise<Map<string|number,SemanticIndex>>){
  const name=q.match(/\b[A-Z][a-z]{3,}\b/g)?.find(n=>!/^(What|Where|Which|When|Does|Have|After|Before|Should|This|From|That)$/.test(n))??q.match(/^[一-龯ァ-ヶー]{2,}/)?.[0]??"";
  const subject=q.split(/は|の|が|を|で/)[0].trim();
  const birth=slots[0][0].test(q)&&/いつ|何年|何月|何日|when/i.test(q);
@@ -183,7 +188,43 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
    status="conflict";
   }
  }
- let {gaps}=verifyGroup(q,pool,review,proposal);
+ const orderedDocs=()=>[...top,...[...pool.values()].filter(d=>!top.includes(d))];
+ const acquire=async()=>{
+  const docs=orderedDocs();
+  return planFacts(q,docs,getIndex?await getIndex(docs):new Map());
+ };
+ let joint:Awaited<ReturnType<typeof acquire>>|undefined;
+ if(needsIndex(q,orderedDocs())&&(!proposal||/と|[0-9]{4}年|\band\b/i.test(q))){
+  joint=await acquire();
+  if(!proposal&&trace.length<5&&joint.route&&pool.size<=10){
+   const route=chooseRoute(joint,trace,joint.missing.map(k=>(subject+" "+k).slice(0,180)));
+   if(route){
+    await read(route,"indexed-gap");
+    joint=await acquire();
+    review=collect([...pool.values()]);
+   }
+  }
+  if(joint.candidate){
+   // A narrower scope may disambiguate a broad lexical conflict. Do not
+   // erase an independent source, negative, or version disagreement.
+   const supplied=proposal&&"citations" in proposal&&Array.isArray(proposal.citations)?proposal.citations.length:proposal?1:0;
+   if(!disagreement&&supplied<joint.roles.length&&conflicts.every(k=>joint!.roles.includes(k))){
+    proposal=joint.candidate;
+    conflicts=[];
+   }
+  }else if(joint.roles.length>1&&joint.missing.length){
+   proposal=null;
+   missing.push(...joint.missing);
+  }else if(joint.conflicts.length&&!proposal){
+   conflicts=[...new Set([...conflicts,...joint.conflicts])];
+   status="conflict";
+  }
+ }
+ const scopedGroup=!!joint?.candidate&&proposal===joint.candidate;
+ if(!proposal&&!blocked&&!multi&&!conflicts.length&&status!=="conflict"&&!joint?.roles.length)
+  proposal=resolve(q,[...pool.values()],top[0]);
+ const verified=scopedGroup?{...review,facts:[]}:review;
+ let {gaps}=verifyGroup(q,pool,verified,proposal);
  if(ref&&referenceGap(q,[...pool.values()]))gaps.push({role:ref,reason:"SOURCE_MISSING"});
  if(gaps.some(g=>g.reason==="CONDITION_UNKNOWN"||g.reason==="SOURCE_MISSING"||g.reason==="VERSION_INVALID"||g.reason==="SUPPORT_INCOMPLETE")||
     (multi&&gaps.length)){
@@ -200,5 +241,15 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  for(const role of conflicts)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONFLICT"});
  for(const role of missing)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONTEXT_MISSING"});
  if(!proposal&&!gaps.length)gaps.push({role:"回答候補",reason:status==="conflict"?"CONFLICT":"NO_VERIFIED_PROPOSAL"});
- return {routes,gaps,facts:review.facts,promotion,proposal,before,ranked:deliveredRanking,first,trace,status,missing,conflicts,evidence};
+ const support=supportSet(q,[...pool.values()],proposal,scopedGroup?joint!.roles.map(label=>({label})):review.facts);
+ if(support.invalid||scopedGroup&&support.conflicts.length){
+  for(const role of support.conflicts){
+   if(!conflicts.includes(role))conflicts.push(role);
+   if(!gaps.some(g=>g.reason==="CONFLICT"&&g.role===role))gaps.push({role,reason:"CONFLICT"});
+  }
+  if(support.invalid)gaps.push({role:"引用",reason:"VERSION_INVALID"});
+  status=conflicts.length?"conflict":"unresolved";
+  proposal=null;
+ }
+ return {support,routes,gaps,facts:verified.facts,promotion,proposal,before,ranked:deliveredRanking,first,trace,status,missing,conflicts,evidence};
 }

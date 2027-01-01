@@ -19,7 +19,7 @@ export async function validateScope(db:D1Database, owner:string, guide:string, d
 }
 
 // C2: one finite budget across raw, subject, missing-field and review passes.
-export function controller<T extends Doc>(lookup:(query:string)=>Promise<T[]>){
+export function controller<T extends Doc>(lookup:(query:string,route:string)=>Promise<T[]>){
   const trace:string[]=[], pool=new Map<Doc["id"],T>();
   const routes:string[]=[];
   const score=new Map<Doc["id"],number>();
@@ -31,7 +31,7 @@ export function controller<T extends Doc>(lookup:(query:string)=>Promise<T[]>){
     trace.push(query);
     routes.push(route);
     seen.add(key);
-    const batch=await lookup(query);
+    const batch=await lookup(query,route);
     if(batch.length)heads.add(batch[0].id);
     for(const [i,d] of batch.entries()){
       score.set(d.id,(score.get(d.id)??0)+1/(61+i));
