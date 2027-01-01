@@ -121,6 +121,18 @@ export async function session<T extends Doc>(q:string,lookup:(q:string,route:str
   if(/大学|学歴/.test(q)&&/出身/.test(q)&&!/大学/.test(p.quote))return null;
   return p;
  };
+ const identityMatches=(d:Doc,p:{quote:string})=>{
+  // Require an identity anchor for explicit possessive attributes. A
+  // shared predicate or suffix alone cannot identify the requested entity.
+  const owner=q.match(/^(.{2,90}?)の(?:出身|公用語|父親|母親|生年月日|出生地|所在地|創立年|設立年|本社|首都|面積|人口)/u)?.[1];
+  if(owner){
+   const key=fold(owner),title=fold(d.title).replace(/\(.+?\)$/,"");
+   if(key.length>=2&&!title.includes(key)&&!fold(p.quote).includes(key)&&
+      !(title.length>=3&&key.includes(title)))return false;
+  }
+  if(/出身(?:高校|高等学校)/.test(q)&&!/高校|高等学校/.test(p.quote))return false;
+  return true;
+ };
  const scoped=(d?:Doc)=>{
   if(!d)return null;
   if(/創業者|創始者|設立者/.test(q)){
@@ -223,6 +235,13 @@ export async function session<T extends Doc>(q:string,lookup:(q:string,route:str
  const scopedGroup=!!joint?.candidate&&proposal===joint.candidate;
  if(!proposal&&!blocked&&!multi&&!conflicts.length&&status!=="conflict"&&!joint?.roles.length)
   proposal=resolve(q,[...pool.values()],top[0]);
+ if(proposal){
+  const source=pool.get(proposal.id);
+  if(!source||!identityMatches(source,proposal)){
+   proposal=null;
+   missing.push("対象と属性の一致");
+  }
+ }
  const verified=scopedGroup?{...review,facts:[]}:review;
  let {gaps}=verifyGroup(q,pool,verified,proposal);
  if(ref&&referenceGap(q,[...pool.values()]))gaps.push({role:ref,reason:"SOURCE_MISSING"});

@@ -82,5 +82,13 @@ try {
   assert.ok(api.gapQuery("When do vendors on bikes enter Fairhaven in summer?",notice).includes("summer"));
   const cross={id:403,title:"Fairhaven maintenance",body:"冬季は島の北側に到着します。"};
   assert.equal(api.matchClaim("Which side of the island does Fairhaven reach in winter?",[cross],cross).quote,cross.body);
+  const person={id:501,title:"青山太郎",body:"青山太郎は東京都出身の研究者。"};
+  const nation={id:502,title:"北海連邦",body:"北海連邦の公用語は英語です。"};
+  for(const [question,record] of [
+    ["森川 花子の出身高校は？",person],
+    ["青山太郎の出身高校は？",person],
+    ["南海連邦の公用語は？",nation],
+  ])assert.equal((await api.session(question,async()=>[record])).proposal,null);
+  assert.match((await api.session("北海連邦の公用語は？",async()=>[nation])).proposal.answer,/英語/);
   console.log("PASS session group, citations, owner, conflict, reference and stale source");
 } finally { store.close() }
