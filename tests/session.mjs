@@ -2,7 +2,7 @@ import {build} from "esbuild";
 import assert from "node:assert/strict";
 import {openDatabase} from "../adapters/local/database.mjs";
 const built=await build({define:{__LOCAL_CATALOG__:JSON.stringify("[]")},stdin:{contents:
-  'export * from "./lib/bridge"; export * from "./lib/core"; export * from "./lib/session"; export * from "./lib/session-contract";',
+  'export * from "./lib/bridge"; export * from "./lib/core"; export * from "./lib/session"; export * from "./lib/session-contract"; export * from "./lib/typed"; export * from "./lib/panel";',
   resolveDir:process.cwd()},bundle:true,platform:"node",format:"esm",write:false});
 const api=await import("data:text/javascript;base64,"+Buffer.from(built.outputFiles[0].contents).toString("base64"));
 const store=openDatabase(":memory:"),db=store.DB;
@@ -49,5 +49,23 @@ try {
   assert(ref.routes.includes("reference"));
   assert(ref.gaps.some(g=>g.reason==="SOURCE_MISSING"));
   assert.equal(ref.proposal,null);
+  const question="How far in advance should I book the room at Foxtail for Monday?";
+  const source={id:100,title:"Foxtail bookings",body:"For Monday use of the room, reserve at least four days ahead."};
+  const decide=(...docs)=>api.typedSentence(question,docs,docs[0]);
+  assert.equal(decide(source).answer,source.body);
+  for(const body of [source.body.replace("Monday","Tuesday"),"Draft. "+source.body,source.body+" Exceptions apply unless confirmed."])
+    assert.equal(decide({...source,body}),null);
+  assert.equal(decide(source,{...source,id:101,body:source.body.replace("four","five")}),null);
+  const panel=(user,op,args={})=>api.evaluatePanel(db,user,JSON.stringify({panel:1,op,...args}));
+  const normal=async()=> (await db.prepare("SELECT count(*) n FROM docs").first()).n;
+  const beforeCount=await normal();
+  const input={docs:[["x",source.title,source.body]]};
+  assert.equal((await panel("owner","load",input)).stats.n,1);
+  assert.equal((await panel("owner","load",input)).stats.n,1);
+  assert.equal((await panel("other","count")).stats.n,0);
+  assert.equal((await panel("owner","run",{questions:[question],total:1})).rows[0][2][0],"x");
+  assert.equal((await panel("owner","clear")).stats.n,0);
+  assert.equal((await db.prepare("SELECT count(*) n FROM trial_fts1").first()).n,0);
+  assert.equal(await normal(),beforeCount);
   console.log("PASS session group, citations, owner, conflict, reference and stale source");
 } finally { store.close() }

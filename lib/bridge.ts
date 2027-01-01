@@ -1,3 +1,4 @@
+import {evaluatePanel} from "./panel";
 import {validateScope,delivery,type Snapshot} from "./session-contract";
 import { session } from "./session";
 import { getManaged, putManaged } from "./managed";
@@ -194,7 +195,7 @@ export const tools = [
   tool("index_stats", "登録件数と外部検索の集計を読み取ります。"),
   tool(
     "admin_index_document",
-    "管理用。依頼された資料だけを登録。key を指定すると同じキーの既存文書を更新。expected_revision で版を指定可能。出典は資料名またはURL。URLの自動取得はありません。",
+    "管理用。依頼された資料だけを登録。key を指定すると同じキーの既存文書を更新。expected_revision で版を指定可能。出典は資料名またはURL。URLの自動取得はありません。予約済みの評価用タイトルとURNは隔離索引の管理に使用します。",
     {
       key: { type: "string", minLength: 1, maxLength: 100 },
       expected_revision: { type: "integer", minimum: 0 },
@@ -397,6 +398,7 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
     case "admin_reindex":
       return rebuildBatch(db, owner, guideOwner);
     case "admin_index_document": {
+      if(args.source==="urn:localsearch:isolated:v1" && args.title==="LocalSearch evaluation v1" && args.key===undefined && args.expected_revision===undefined)return evaluatePanel(db,owner,String(args.body));
       const doc = article(args);
       if (args.key === undefined) {
         if (args.expected_revision !== undefined) throw new Input("expected_revision requires key");

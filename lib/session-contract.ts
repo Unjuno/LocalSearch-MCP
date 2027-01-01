@@ -111,7 +111,7 @@ export function delivery(plan:{trace:string[],status:string,missing:string[],con
     stop_reason:truncated?"DOCUMENT_LIMIT":included?"CANDIDATE_FOUND":
       plan.trace.length>=5?"QUERY_LIMIT":"NO_NEW_ROUTE",
     delivery_state:included?"GROUP_INCLUDED":truncated?"PARTIAL":"NO_COMPLETE_GROUP",
-    unresolved:plan.gaps,
+    unresolved:truncated?[...plan.gaps,{role:"本文",reason:"DOCUMENT_LIMIT"}]:plan.gaps,
     citations:included?citations.map(({id,start,end})=>({id,start,end,revision:versions.get(Number(id))?.revision})):[],
   };
 }

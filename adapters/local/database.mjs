@@ -28,7 +28,11 @@ export function openDatabase(path) {
     if (user_version < 3) {
       db.exec(readFileSync(new URL("../../migrations/0003_facts.sql", import.meta.url), "utf8"));
       db.exec("PRAGMA user_version=3");
-    } else if (user_version !== 3) throw Error("Unsupported schema version");
+    }
+    if (user_version < 4) {
+      db.exec(readFileSync(new URL("../../migrations/0004_panel.sql", import.meta.url), "utf8"));
+      db.exec("PRAGMA user_version=4");
+    } else if (user_version !== 4) throw Error("Unsupported schema version");
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
