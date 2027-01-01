@@ -52,6 +52,7 @@ export async function putManaged(
       ? { id: old.id, revision: old.revision, status: "unchanged" }
       : conflict();
   }
+  const previous=old?await db.prepare("SELECT body,facts,feature_version FROM docs WHERE owner=? AND id=? AND revision=?").bind(owner,old.id,expectedRevision).first<import("./facts").Previous>():null;
   const marker = crypto.randomUUID();
   const fields = [
     doc.title,
@@ -80,7 +81,7 @@ export async function putManaged(
         .bind(...fields, owner, key);
   const results = await db.batch<{ id: number; revision: number }>([
     write,
-    ...indexStatements(db, owner, marker, doc),
+    ...indexStatements(db, owner, marker, doc, !!old, previous),
     db.prepare("SELECT id,revision FROM docs WHERE owner=? AND managed_key=?").bind(owner, key),
   ]);
   const current = results[results.length - 1].results[0];

@@ -1,8 +1,10 @@
+import {headingMask} from "./context";
 import type { Article } from "./core";
-import { jp, tokens } from "./lexical";
+import { jp, normalize, foldedTokens } from "./lexical";
 import { concepts } from "./concepts";
 
-export const featureVersion = 1;
+import { type Fact, extractFacts, changed, unpack, type Previous, factKeys } from "./facts";
+export const featureVersion = 12;
 export async function fingerprint({ title, source, body }: Article) {
   const bytes = await crypto.subtle.digest(
     "SHA-256",
@@ -13,9 +15,9 @@ export async function fingerprint({ title, source, body }: Article) {
 
 // The marker is set by the preceding conditional write in the same atomic
 // D1 batch. A stale writer cannot replace another revision's term vectors.
-export function indexStatements(db: D1Database, owner: string, marker: string, doc: Article) {
-  const title = tokens(doc.title),
-    body = tokens(doc.body);
+export function indexStatements(db: D1Database, owner: string, marker: string, doc: Article, updating=false, previous?:Previous|null, fresh=false) {
+  const t=normalize(doc.title),b=normalize(doc.body);
+  const title=foldedTokens(t),body=foldedTokens(b);
   // One integer per term in transit, two normal integer columns on disk.
   // Keeping body counts in the low digits avoids three nested JSON parses
   // per posting. Validate the encoding before persisting anything.
@@ -27,16 +29,36 @@ export function indexStatements(db: D1Database, owner: string, marker: string, d
   }
   for (const key of title) add(key, stride);
   for (const key of body) add(key, 1);
-  for (const [key, n] of concepts(doc.title)) add(":" + key, stride * n);
-  for (const [key, n] of concepts(doc.body)) add(":" + key, n);
+  const heading=concepts(t,true);
+  for (const [key, n] of heading) add(":" + key, stride * n);
+  for (const [key, n] of concepts(b,true)) add(":" + key, n);
+  const cached=previous?.feature_version===featureVersion?previous:null;
+  const extracted:Fact[]=[];
+  const data=cached?changed(doc.body,cached):extractFacts(doc.body,extracted);
+  if(data){
+    const counts=new Map<string,number>();
+    const decoded=cached?unpack(data):extracted;
+    for(const [e] of decoded)if(/^r[0-9]+:/.test(e))counts.set(e,1+(counts.get(e)??0));
+    // Presence answers unconditional requests without loading serialized facts.
+    for (const [e,,,verb,start] of decoded) {
+      if (!e.startsWith("#") || (start && ["#date","#birth","#place"].includes(e))) continue;
+      terms["@role:"+e+(e==="#date"?":"+verb:"")]=1;
+    }
+    for(const [e,n] of counts)if(n===1)add("@role:"+e,1);
+    for(const k of factKeys(data,doc.title,decoded))if(!k.startsWith("@fact:r")||!/^@fact:r[0-9]+:/.test(k))add(k,1);
+  }
   const row = "SELECT id FROM docs WHERE owner=? AND write_id=?";
+  const delta=updating && title.length+body.length<=4000;
+  const serialized=delta?JSON.stringify(terms):null;
   const statements = [
     db
       .prepare(
         "INSERT OR REPLACE INTO postings(rowid,title,body) SELECT id,?,? FROM docs WHERE owner=? AND write_id=?",
       )
       .bind(title.join(" "), body.join(" "), owner, marker),
-    db.prepare("DELETE FROM field_terms WHERE doc IN (" + row + ")").bind(owner, marker),
+    ...(fresh?[]:[delta ? db.prepare("DELETE FROM field_terms WHERE doc IN ("+row+") AND term NOT IN (SELECT key FROM json_each(?))")
+      .bind(owner,marker,serialized)
+      : db.prepare("DELETE FROM field_terms WHERE doc IN (" + row + ")").bind(owner, marker)]),
   ];
   // Chunk large documents only. The ordinary path needs one serialization.
   const parts = [terms];
@@ -52,21 +74,24 @@ export function indexStatements(db: D1Database, owner: string, marker: string, d
         .prepare(
           `INSERT INTO field_terms(doc,owner,term,title_tf,body_tf)
     SELECT d.id,d.owner,j.key,CAST(j.value / ? AS INTEGER),j.value % ?
-    FROM docs d CROSS JOIN json_each(?) AS j WHERE d.owner=? AND d.write_id=?`,
+    FROM docs d CROSS JOIN json_each(?) AS j WHERE d.owner=? AND d.write_id=?` + (delta ?
+       " ON CONFLICT(doc,term) DO UPDATE SET title_tf=excluded.title_tf,body_tf=excluded.body_tf WHERE title_tf<>excluded.title_tf OR body_tf<>excluded.body_tf" : ""),
         )
-        .bind(stride, stride, JSON.stringify(part), owner, marker),
+        .bind(stride, stride, serialized ?? JSON.stringify(part), owner, marker),
     );
   }
   statements.push(
     db
       .prepare(
-        "UPDATE docs SET title_len=?,body_len=?,script=?,feature_version=?,write_id=NULL WHERE owner=? AND write_id=?",
+        "UPDATE docs SET title_len=?,body_len=?,script=?,feature_version=?,facts=?,heading_mask=?,write_id=NULL WHERE owner=? AND write_id=?",
       )
       .bind(
         title.length,
         body.length,
         jp.test(doc.title + doc.body) ? "ja" : "other",
         featureVersion,
+        data,
+        headingMask(doc.title,heading),
         owner,
         marker,
       ),

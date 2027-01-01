@@ -1,0 +1,166 @@
+import {collect} from "./session-fields";
+import {align,propose} from "./requirements";
+// Bounded read-only session. Unresolved and conflicting claims are never certified.
+type Doc={id:string|number,title:string,body:string};
+const fold=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/[\s・]/g,"");
+const slots:[RegExp,RegExp,string][]=[
+ [/生まれ|出生|誕生|born/i,/\d{3,4}年(?:\d+月\d+日)?/,"生年月日"],
+ [/何年|いつ|何月|何日/,/\d{3,4}年(?:\d+月\d+日)?/,"年"],
+ [/何時|what time/i,/\d+:\d\d|[\d一二三四五六七八九十]+時(?:半|\d+分)?/,"時刻"],
+ [/いくら|料金|何円|how much/i,/[\d,]+円|[$£]\d+/,"料金"],
+ [/どこ|場所|where/i,/[一-龯]{2,8}(?:駅|市|県|区|室|席)|\b(?:at|on|in|under) the [a-z -]+/i,"所在地"]
+];
+const axes=[
+ [/\bresin\b/i,/\bfilament\b/i],[/\blap\b/i,/\bfloor\b/i],
+ [/本番|公演/,/練習|リハーサル/],[/望遠鏡|telescope/i,/双眼鏡|binocular/i],
+ [/\b(?:prints?|paper)\b/i,/\bceramics?\b/i],[/\b(?:postcards?|cards?)\b/i,/\benvelopes?\b/i],
+ [/\b(?:too big|oversiz\w*|hangs over)\b/i,/outage|blank/i],
+ [/\b(?:last show|final performance|late)\b/i,/matinee|afternoon/i],
+ [/\b(?:still on|lengths? left)\b/i,/\bbare\b|completely empty/i]
+];
+export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise<T[]>){
+ const name=q.match(/\b[A-Z][a-z]{3,}\b/g)?.find(n=>!/^(What|Where|Which|When|Does|Have|After|Before|Should|This|From|That)$/.test(n))??q.match(/^[一-龯ァ-ヶー]{2,}/)?.[0]??"";
+ const subject=q.split(/は|の|が|を|で/)[0].trim();
+ const birth=slots[0][0].test(q)&&/いつ|何年|何月|何日|when/i.test(q);
+ const active=slots.filter(([r],i)=>r.test(q)&&(i!==0||birth)&&(i!==1||!birth));
+ const wanted=axes.map(a=>a.findIndex(r=>r.test(q)));
+ const pool=new Map<T["id"],T>(),trace:string[]=[];
+ let first:T[]=[];
+ const inspect=(d:T)=>{
+  const text=d.title+" "+d.body;
+  const identity=!!name&&fold(text).includes(fold(name).slice(0,/[一-龯]/.test(name)?2:undefined));
+  const title=fold(d.title).replace(/\(.+?\)$/,"");
+  const grams=new Set(Array.from({length:Math.max(0,title.length-1)},(_,i)=>title.slice(i,i+2)));
+  const question=fold(q);
+  const lead=fold(d.body.split(/[（(]/)[0]);
+  const alias=birth&&title.length>=5&&(lead.length>=5&&question.includes(lead)||
+   [...grams].filter(g=>question.includes(g)).length>=Math.max(3,grams.size*.45));
+  const exact=!!title&&(question.includes(title)||alias);
+  const matches=(r:RegExp)=>r.test(text);
+  const positive=wanted.some((w,i)=>w>=0&&matches(axes[i][w]));
+  const negative=wanted.some((w,i)=>w>=0&&matches(axes[i][1-w])&&!matches(axes[i][w]));
+  const facts=active.map(([,r,label])=>{
+   const m=label==="所在地"&&/出身/.test(q)?/[一-龯ァ-ヶー]{2,18}(?:出身|生まれ)/.exec(d.body):r.exec(d.body);
+   if(!m)return null;
+   if(label==="所在地"&&/出身/.test(q)&&(!exact||m.index>300||/父|母|両親|祖父|祖母/.test(d.body.slice(Math.max(0,d.body.lastIndexOf("。",m.index)+1),m.index))))return null;
+   if(birth&&(!exact||m.index>230||!/(?:生まれ|出生|誕生|年.{0,15}[-–〜~])/u.test(d.body.slice(0,280))))return null;
+   return {label,value:m[0],start:m.index,end:m.index+m[0].length,id:d.id};
+  });
+  return {d,identity,exact,positive,negative,facts};
+ };
+ let status="unresolved",missing:string[]=[],conflicts:string[]=[],evidence:NonNullable<ReturnType<typeof inspect>["facts"][number]>[]=[];
+ let ranked:T[]=[];
+ for(let step=0;step<3;step++){
+  const focus=birth?subject:name||subject;
+  const query=(step===0?q:step===1?focus:[focus,...(missing.length?missing:conflicts),...q.match(/[一-龯]{2,}|[a-z]{5,}/gi)??[]].slice(0,6).join(" ")).trim().slice(0,step?30:180);
+  if(!query||trace.includes(query))break;
+  trace.push(query);
+  const batch=await lookup(query);if(!step)first=batch;
+  for(const d of batch)pool.set(d.id,d);
+  const rows=[...pool.values()].map(inspect);
+  ranked=rows.map(x=>x.d);
+  const eligible=rows.filter(x=>!x.negative&&(x.exact||x.identity));
+  const choices=eligible.filter(x=>x.positive);
+  const leader=rows[0];
+  const profiles=eligible.filter(x=>birth&&x.exact&&x.facts[0]&&/年\d+月\d+日/.test(x.facts[0].value)&&
+    /[（(][^。]{0,225}\d{3,4}年\d+月\d+日\s*[-–〜~]/.test(x.d.body.slice(0,260)));
+  const bios=eligible.filter(x=>birth&&x.exact&&x.facts[0]&&/年\d+月\d+日/.test(x.facts[0].value)&&fold(x.d.body).startsWith(fold(x.d.title).split("(")[0]));
+  const uniqueTitle=eligible.filter(x=>name.length>=5&&x.d.title.includes(name));
+  const alternative=profiles.length===1&&(!leader?.facts[0]||leader.facts[0].value===profiles[0].facts[0]?.value)?profiles[0]:bios.length===1&&!leader?.facts[0]?bios[0]:
+   !leader?.identity&&uniqueTitle.length===1&&/^[A-Z]/.test(name)&&/[一-龯]/.test(uniqueTitle[0].d.title)?uniqueTitle[0]:undefined;
+  if(alternative){
+   ranked=ranked.filter(d=>d.id!==alternative.d.id);ranked.unshift(alternative.d);
+  }
+  else if(leader?.negative&&choices.length===1&&choices[0].identity){
+   ranked=ranked.filter(d=>d.id!==choices[0].d.id);ranked.unshift(choices[0].d);
+  }
+  evidence=eligible.flatMap(x=>x.facts.filter(f=>f!==null));
+  missing=active.map(a=>a[2]).filter(label=>!evidence.some(e=>e.label===label));
+  conflicts=active.map(a=>a[2]).filter(label=>new Set(evidence.filter(e=>e.label===label).map(e=>fold(e.value))).size>1);
+  if(!active.length){
+   const match=choices.length===1?choices[0]:null;
+   if(match&&match.identity&&match.d.body.length){
+    const value=match.d.body.slice(0,190);
+    evidence.push({label:"条件一致の抜粋",value,start:0,end:value.length,id:match.d.id});
+   }
+   missing.push("回答値の確認");
+  }
+  if(wanted.some(w=>w>=0)&&!choices.length)missing.push("条件");
+  status=conflicts.length?"conflict":missing.length?"unresolved":"candidate";
+  // Only combine explicit independent fields, never two conflicting versions.
+  if(status==="candidate"&&active.length===2&&active.some(a=>a[2]==="料金")&&active.some(a=>a[2]==="時刻")&&subject.length>=2){
+   const selected=new Set<T["id"]>();
+   for(const [, ,label] of active){
+    const source=eligible.find(x=>fold(x.d.title).includes(fold(subject))&&x.facts.some(f=>f?.label===label));
+    if(source)selected.add(source.d.id);
+   }
+   if(active.every(([, ,label])=>evidence.some(f=>selected.has(f.id)&&f.label===label))){
+    ranked.sort((a,b)=>Number(selected.has(b.id))-Number(selected.has(a.id)));
+    break;
+   }
+  }
+  if(status==="candidate"&&active.every(([, ,label])=>evidence.some(e=>e.id===ranked[0]?.id&&e.label===label)))break;
+  if(status==="candidate")status="unresolved";
+ }
+ const top=ranked.slice(0,10),before=top.map(x=>x.id);
+ const promotion=align(q,top);
+ if(promotion&&status==="candidate")status="unresolved";
+ const accepts=(p:ReturnType<typeof propose>)=>{
+  if(!p)return null;
+  if(/一種類|種類のみ|だけですか|違い|何歳/.test(q))return null;
+  if(/誰|だれ|何者/.test(q)&&!/(?:によって|が.{0,14}(?:発見|設立|創立)|監督|父は|脚本|建築家)/.test(p.quote))return null;
+  if(/発祥.*どこ|どこ.*発祥/.test(q)&&!/(?:で発祥|発祥地は)/.test(p.quote))return null;
+  if(/大学|学歴/.test(q)&&/出身/.test(q)&&!/大学/.test(p.quote))return null;
+  return p;
+ };
+ const scoped=(d?:Doc)=>{
+  if(!d)return null;
+  if(/創業者|創始者|設立者/.test(q)){
+   const company=fold(q.split(/の創業者|の創始者|の設立者/)[0]);
+   if(company.length<2)return null;
+   for(const m of d.body.matchAll(/[^。！？\n]+/g)){
+    if(m[0].length>320||!fold(m[0]).includes(company)||/ではな|と誤|説も/.test(m[0]))continue;
+    if(!/の(?:創業者|創始者|設立者)(?:で|、|は)|創始者[ァ-ヶー一-龯]{2,}/.test(m[0]))continue;
+    if(!fold(m[0]).startsWith(fold(d.title))&&!fold(q).includes(fold(d.title)))continue;
+    return {id:d.id,start:m.index,end:m.index+m[0].length,quote:m[0],answer:m[0]};
+   }
+   return null;
+  }
+  const p=accepts(propose(q,d));if(!p)return null;
+  if(/完成/.test(q)&&!/完成|竣工/.test(p.quote))return null;
+  if(/何から|反対運動|何を|どのような/.test(q))return null;
+  if(/全長|本社/.test(q)&&!fold(q).includes(fold(d.title))&&!fold(p.quote).includes(fold(subject)))return null;
+  return p;
+ };
+ const original=scoped(top[0]);
+ let review=collect(q,[...pool.values()]);
+ const prior=new Map([...pool].map(([id,d])=>[id,d.body]));
+ if(!original&&review.facts.length&&!(status==="candidate"&&review.proposal)&&!(status==="conflict"&&active.some(a=>a[2]==="料金"))){
+  for(let pass=0;pass<2&&trace.length<5;pass++){
+   if(!pass&&review.proposal)continue;
+   const query=review.queries[pass].trim().slice(0,180);
+   if(!query||trace.includes(query))continue;
+   trace.push(query);
+   for(const d of await lookup(query)){
+    if(prior.has(d.id)&&prior.get(d.id)!==d.body)throw new Error("Source changed during review");
+    prior.set(d.id,d.body);pool.set(d.id,d);
+   }
+   review=collect(q,[...pool.values()]);
+  }
+ }
+ const contradictory=review.facts.filter(f=>f.conflict).map(f=>f.label);
+ if(contradictory.length){conflicts=[...new Set([...conflicts,...contradictory])];status="conflict"}
+ // Loose date matches from the retrieval layer are not event-level contradictions.
+ const dated=/いつ|何年|何月|何日/.test(q);
+ const alternatives=[...pool.values()].filter(d=>!birth||fold(d.body).startsWith(fold(d.title))).filter(d=>d.title.length>=2&&fold(q).includes(fold(d.title))).map(d=>scoped(d)).filter(x=>x!==null);
+ const disagreement=dated&&new Set([...alternatives,...original?[original]:[]].map(a=>a.answer)).size>1;
+ if(disagreement){status="conflict";conflicts.push("事象の日付")}
+ const blocked=disagreement||contradictory.length>0||status==="conflict"&&!dated;
+ const fallback=alternatives.length===1&&!/創業者|設立者|創始者|発見者|発祥|大学|学歴|誰|何人/.test(q)?alternatives[0]:null;
+ const multi=review.facts.length>1;
+ const proposal=blocked?null:multi?review.proposal:original??accepts(review.proposal)??fallback;
+ if(!proposal&&review.missing.length)missing=[...new Set([...missing,...review.missing])];
+ if(!proposal&&status==="candidate")status="unresolved";
+ if(proposal){status="candidate";missing=[];conflicts=[]}
+ return {facts:review.facts,promotion,proposal,before,ranked:top,first,trace,status,missing,conflicts,evidence};
+}

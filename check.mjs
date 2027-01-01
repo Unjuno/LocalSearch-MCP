@@ -8,6 +8,7 @@ globalThis.fetch = async () => { throw new Error("Offline test"); };
 const db = new DatabaseSync(":memory:");
 db.exec(readFileSync("migrations/0001_init.sql", "utf8"));
 db.exec(readFileSync("migrations/0002_fields.sql","utf8"));
+db.exec(readFileSync("migrations/0003_facts.sql","utf8"));
 assert.equal(db.prepare("SELECT count(*) AS n FROM docs").get().n, 0);
 const call = (env, method = "ping", params = {}) => worker.fetch(new Request("https://example.invalid/mcp", {
   method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })

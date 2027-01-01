@@ -59,7 +59,8 @@ export function localPlan(terms: string[], rawQuery = "") {
         !/^(?:many|much|would|could|should|please|tell)$/i.test(t),
     ),
   );
-  return { focus, forms, query, question, anchors };
+  const jpKeys = [...forms.keys()].filter(key => japanese.test(key));
+  return { focus, forms, query, question, anchors, jpKeys };
 }
 
 type Plan = ReturnType<typeof localPlan>;
@@ -78,6 +79,15 @@ export function fold(body: string) {
   // Preserve source offsets when a normalized spelling changes length.
   const bounds: number[] = [];
   let folded = "";
+  // Only independent BMP graphemes.
+  if (/^[\x20-\x7e\n\u3041-\u3096\u30a1-\u30ff\u3200-\u9fff\uff01-\uff5e]*$/u.test(body) && !/\p{M}/u.test(body)) {
+    for(let i=0;i<body.length;i++){
+      const part=body[i].normalize("NFKC").toLowerCase();
+      for(let j=0;j<part.length;j++)bounds.push(i);
+      folded+=part;
+    }
+    return {text:folded,original:(offset:number)=>bounds[offset]??body.length};
+  }
   segmenter ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
   for (const { segment, index } of segmenter.segment(body)) {
     const part = segment.normalize("NFKC").toLowerCase();
@@ -91,15 +101,12 @@ export function localPassage(body: string, title: string, plan: Plan) {
   const { text, original } = fold(body);
   const seen = new Set<string>();
   const events: Occurrence[] = [];
-  const jpKeys: string[] = [];
+  const jpKeys = plan.jpKeys;
   const words = /[\p{Script=Latin}\p{N}]+|[\p{L}]/gu;
-  for (const [key, term] of plan.forms) {
-    if (japanese.test(key)) {
-      jpKeys.push(key);
-      if (title.includes(key)) seen.add(term);
-    }
+  for (const key of jpKeys) {
+    if (title.includes(key)) seen.add(plan.forms.get(key)!);
   }
-  for (const match of title.matchAll(words)) {
+  if(plan.forms.size>jpKeys.length) for (const match of title.matchAll(words)) {
     const term = plan.forms.get(match[0]);
     if (term) seen.add(term);
   }

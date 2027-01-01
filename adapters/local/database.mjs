@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 export function openDatabase(path) {
   const db = new DatabaseSync(path);
-  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;");
+  db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA cache_size=-16384; PRAGMA temp_store=MEMORY;");
   db.exec("BEGIN IMMEDIATE");
   try {
     const { user_version } = db.prepare("PRAGMA user_version").get();
@@ -24,7 +24,11 @@ export function openDatabase(path) {
         ),
       );
       db.exec("PRAGMA user_version=2");
-    } else if (user_version !== 2) throw Error("Unsupported schema version");
+    }
+    if (user_version < 3) {
+      db.exec(readFileSync(new URL("../../migrations/0003_facts.sql", import.meta.url), "utf8"));
+      db.exec("PRAGMA user_version=3");
+    } else if (user_version !== 3) throw Error("Unsupported schema version");
     db.exec("COMMIT");
   } catch (e) {
     db.exec("ROLLBACK");
@@ -68,7 +72,12 @@ export function openDatabase(path) {
     };
   }
   // Synchronous work inside an atomic transaction. No await between statements.
+  const generation=db.prepare("SELECT total_changes() AS writes, data_version AS external FROM pragma_data_version");
   const DB = {
+    localGeneration(){
+      const {writes,external}=generation.get();
+      return writes+":"+external;
+    },
     prepare: (sql) => prepared(sql),
     batch: async (items) => {
       db.exec("BEGIN IMMEDIATE");

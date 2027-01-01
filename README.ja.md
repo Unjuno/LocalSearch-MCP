@@ -96,3 +96,9 @@ npm test
 引き継がれません。初期目録はWeb全体を索引化するものではありません。
 [セキュリティ](docs/security.md) ・ [検証結果](docs/validation.md) ・
 [データ出所](data/PROVENANCE.md) ・ [依存関係の表示](docs/third-party.md)。
+
+### 登録文書のセッション検索
+
+`search_local` に `{"query":"/session 質問文","mine":true}` を渡すと、最大5回の検索と20件の本文確認を行います。通常の検索は従来どおり利用できます。外部検索は行いません。結果の順位と回答の確定は独立しています。候補は自動抽出であり、引用先の文脈を確認してください。位置は UTF-16 の開始位置と終端の直後です。本文確認の上限に達すると `session.truncated` を返し回答を保留します。
+
+既設D1は Drizzle の 0002_facts まで順番に適用してください。ローカルSQLiteは起動時に更新されます。既存文書には再索引が必要です。管理用の完全なプロファイルで index_stats の pending_reindex を確認し、admin_reindex を未処理件数がゼロになるまで実行してください。

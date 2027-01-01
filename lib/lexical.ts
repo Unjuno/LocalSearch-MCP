@@ -6,8 +6,11 @@ export function normalize(s: string) {
   return s.normalize("NFKC").toLowerCase();
 }
 export function tokens(s: string, query = false) {
+  return foldedTokens(normalize(s),query);
+}
+export function foldedTokens(s:string,query=false){
   const out: string[] = [];
-  for (const part of normalize(s).match(words) ?? []) {
+  for (const part of s.match(words) ?? []) {
     if (!jp.test(part)) {
       out.push(part);
       continue;

@@ -1,3 +1,4 @@
+import { session } from "./session";
 import { getManaged, putManaged } from "./managed";
 import { pendingCount, rebuildBatch } from "./fields";
 import { primaryIds, primarySources, refreshPrimary } from "./primary";
@@ -338,6 +339,45 @@ async function execute(env: Bindings, owner: string, name: string, args: Args) {
         results: (await publicationSearch(String(args.query))).slice(0, Number(args.limit ?? 10)),
       };
     case "search_local": {
+      // Explicit opt-in works with installed clients without a schema refresh.
+      if (String(args.query).startsWith("/session ")) {
+        const q=String(args.query).slice(9).trim();
+        if(!q)throw new Input("検索語を指定してください。");
+        const start=Date.now();
+        let truncated=false;
+        const cache=new Map<number,{body:string,stamp:string}>();
+        const limit=Number(args.limit??10);
+        const cross=await ensureStarter(db,owner,q);
+        const ranking=args.ranking==="classic"||!cross?"classic":"auto";
+        const plan=await session(q,async query=>{
+          const useAuto=args.ranking!=="classic"&&await ensureStarter(db,owner,query);
+          const found=await search(db,owner,{query,limit:10,mine:args.mine,ranking:useAuto?"auto":"classic"},false,fetch,false,!useAuto&&args.ranking!=="classic");
+          const rows=[];
+          for(const hit of found.results){
+            let doc=cache.get(hit.id);
+            if(!doc){
+              if(cache.size>=20){truncated=true;continue;}
+              const raw=await readDoc(db,owner,hit.id);
+              if(args.mine&&raw.guide)throw new Input("資料の範囲が変わりました。");
+              doc={body:String(raw.body),stamp:String(raw.stamp)};
+              cache.set(hit.id,doc);
+            }
+            if(doc.stamp!==hit.stamp)throw new Input("資料が変更されました。再検索してください。");
+            rows.push({id:hit.id,title:hit.title,body:doc.body,hit});
+          }
+          return rows;
+        });
+        const {ranked,first,trace,...details}=plan;
+        if(truncated){
+          details.proposal=null;
+          details.status="unresolved";
+          details.missing.push("本文読込上限。対象を絞って再検索してください。");
+        }
+        const ordered=!truncated ? ranked : [...first,...ranked.filter(r=>!first.some(h=>h.id===r.id))];
+        if(truncated)details.promotion=null;
+        return {results:ordered.slice(0,limit).map(x=>x.hit),session:{...details,truncated,queries:trace,reads:cache.size},
+          sufficient:false,ranking,mode:"local_only",external:[],external_requests:0,latency_ms:Date.now()-start};
+      }
       const hasOther = await ensureStarter(db, owner, String(args.query));
       const ranking = (args.ranking ?? "auto") === "auto" && !hasOther ? "classic" : args.ranking;
       return search(db, owner, { ...args, ranking }, false);

@@ -676,8 +676,8 @@ for (const line of glossary.trim().split("\n")) {
 for (const [alias, id] of plurals) add(alias, id, true);
 plurals.clear();
 
-function scan(text: string, visit: (key: string, start: number, end: number) => void) {
-  const value = fold(text);
+function scan(text: string, visit: (key: string, start: number, end: number) => void, normalized=false) {
+  const value = normalized?text:fold(text);
   // Look ahead only while matching a phrase. Do not allocate an array
   // containing every token of a long document or retain any input globally.
   const tokens = new RegExp(units);
@@ -712,9 +712,9 @@ function scan(text: string, visit: (key: string, start: number, end: number) => 
 }
 
 /** Sparse bilingual feature counts for one field. No document or query cache. */
-export function concepts(text: string): Map<string, number> {
+export function concepts(text: string, normalized=false): Map<string, number> {
   const out = new Map<string, number>();
-  scan(text, (key) => out.set(key, (out.get(key) ?? 0) + 1));
+  scan(text, (key) => out.set(key, (out.get(key) ?? 0) + 1), normalized);
   return out;
 }
 

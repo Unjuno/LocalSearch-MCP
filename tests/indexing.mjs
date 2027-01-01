@@ -63,6 +63,94 @@ try {
   assert.equal((await rpc("read_document", { id: 4 })).body, "Blue archive 4");
   assert.ok((await find("blue", "bm25f")).length);
   await assert.rejects(rpc("admin_sync_primary"));
+  const inspect = new DatabaseSync(path);
+  const snapshot = id => JSON.stringify([
+    inspect.prepare("SELECT * FROM docs WHERE id=?").get(id),
+    inspect.prepare("SELECT * FROM postings WHERE rowid=?").get(id),
+    inspect.prepare("SELECT * FROM field_terms WHERE doc=? ORDER BY term").all(id),
+  ]);
+  const item = {key:"facts-test", title:"山庭", source:"園内規定", body:"🌷庭園。11月から2月は平日9時開館。"};
+  const write = (body,rev) => rpc("admin_index_document",{...item,body,expected_revision:rev});
+  const first = await rpc("admin_index_document",item);
+  const get = () => inspect.prepare("SELECT facts,body,revision,write_id FROM docs WHERE id=?").get(first.id);
+  const [fact]=JSON.parse(get().facts);
+  assert.deepEqual(fact.slice(0,4),["time","平日","9時","11月から2月"]);
+  assert.equal(get().body.slice(fact[4],fact[5]),"11月から2月は平日9時開館");
+  const other=await rpc("admin_index_document",item,"other");
+  assert.notEqual(first.id,other.id);
+  const peer=snapshot(other.id);
+  const before=snapshot(first.id);
+  const altered="🐦現在も存在している。";
+  inspect.exec("CREATE TRIGGER forced BEFORE UPDATE OF facts ON docs BEGIN SELECT RAISE(ABORT,'intentional'); END");
+  await assert.rejects(write(altered,1));
+  assert.equal(snapshot(first.id),before);
+  await assert.rejects(rpc("admin_index_document",{...item,key:"failed-write",body:"failedunique 100円"}));
+  assert.equal(inspect.prepare("SELECT count(*) n FROM docs WHERE body LIKE 'failedunique%'").get().n,0);
+  assert.equal((await find("failedunique","classic")).length,0);
+  inspect.exec("DROP TRIGGER forced");
+  assert.equal((await write(altered,1)).status,"updated");
+  assert.equal(JSON.parse(get().facts)[0][0],"exist");
+  assert.equal(get().write_id,null);
+  assert.equal((await write("stale",1)).status,"conflict");
+  assert.equal(get().body,altered);
+  assert.equal((await write("索引対象外の文。",2)).revision,3);
+  assert.equal(get().facts,null);
+  assert.equal((await write("平日800円。",3)).revision,4);
+  assert.equal(JSON.parse(get().facts)[0][2],"800円");
+  inspect.prepare("UPDATE docs SET feature_version=1,facts=NULL WHERE id=?").run(first.id);
+  assert.equal((await rpc("admin_reindex")).updated,1);
+  assert.equal(JSON.parse(get().facts)[0][2],"800円");
+  const last=snapshot(first.id);
+  inspect.exec("CREATE TRIGGER no_delete BEFORE DELETE ON docs BEGIN SELECT RAISE(ABORT,'intentional'); END");
+  await assert.rejects(rpc("admin_remove_document",{id:first.id}));
+  assert.equal(snapshot(first.id),last);
+  inspect.exec("DROP TRIGGER no_delete");
+  assert.equal((await rpc("admin_remove_document",{id:first.id})).deleted,true);
+  assert.equal(get(),undefined);
+  assert.equal(inspect.prepare("SELECT COUNT(*) n FROM postings WHERE rowid=?").get(first.id).n,0);
+  assert.equal(inspect.prepare("SELECT COUNT(*) n FROM field_terms WHERE doc=?").get(first.id).n,0);
+  assert.equal(snapshot(other.id),peer);
+  await rpc("admin_remove_document",{id:other.id},"other");
+  inspect.close();
+  console.log("PASS structured evidence, original offsets, update, stale write, reindex, deletion, isolation and fault rollback");
+  const gate={title:"霜庭",source:"時刻表"};
+  const off=await rpc("admin_index_document",{...gate,body:"霜庭の11月の平日の開館は何時ですか。3月から10月は平日8時開館。"});
+  const on=await rpc("admin_index_document",{...gate,body:"11月から2月は平日9時開館。"});
+  const gateQ="霜庭の11月の平日の開館は何時ですか";
+  const original=await find(gateQ,"classic");
+  assert.equal(original[0].id,off.id);
+  const promoted=await find(gateQ);
+  assert.equal(promoted[0].id,on.id);
+  assert.equal((await rpc("search_local",{query:gateQ,mine:true,limit:1})).results[0].id,on.id);
+  assert.ok(!("facts" in promoted[0]));
+  assert.equal((await find("霜庭の3月の平日の開館は何時ですか"))[0].id,off.id);
+  for (const row of [on,off]) await rpc("admin_remove_document",{id:row.id});
+  console.log("PASS monolingual auto, explicit classic, cross-year interval, rank prefix, private fields");
+  // Force the supporting article outside the FTS window.
+  const keys=[];
+  for(let i=0;i<12;i++){
+    keys.push(await rpc("admin_index_document",{title:"水路公園",source:"案内"+i,
+      body:"水路公園の開園はいつですか。開園はいつかについての質問。"}));
+  }
+  const history={key:"found-test",title:"水路公園",source:"年表",body:"🌿1962年に開園。"};
+  const real=await rpc("admin_index_document",history);
+  const ask="水路公園の開園はいつですか";
+  assert.ok(!(await find(ask,"classic")).some(x=>x.id===real.id));
+  assert.equal((await find(ask))[0].id,real.id);
+  assert.equal((await rpc("search_local",{query:ask,mine:true,limit:1})).results[0].id,real.id);
+  const otherHistory=await rpc("admin_index_document",{...history,body:"2003年に開園。"},"other");
+  assert.equal((await find(ask))[0].id,real.id);
+  const modified=await rpc("admin_index_document",{...history,expected_revision:1,body:"2027年に開園予定。"});
+  assert.equal(modified.status,"updated");
+  assert.equal(await store.DB.prepare("SELECT COUNT(*) n FROM field_terms WHERE doc=? AND term LIKE '@fact:%'").bind(real.id).first("n"),0);
+  assert.notEqual((await find(ask))[0].id,real.id);
+  const packed=await rpc("admin_index_document",{...history,expected_revision:2,body:"🎸1998年に開園。".repeat(35)});
+  const field=JSON.parse(await store.DB.prepare("SELECT facts FROM docs WHERE id=?").bind(real.id).first("facts"));
+  assert.equal(field.rows.length,35);
+  assert.equal((await find(ask))[0].id,packed.id);
+  for(const item of [packed,...keys])await rpc("admin_remove_document",{id:item.id});
+  await rpc("admin_remove_document",{id:otherHistory.id},"other");
+  console.log("PASS out-of-window retrieval, owner, delta update, planned event rejection and dictionary storage");
   const counts = await rpc("admin_index_document", {
     title: "Blue blue 1",
     body: "Blue 1 1 1",
