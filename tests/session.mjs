@@ -2,7 +2,7 @@ import {build} from "esbuild";
 import assert from "node:assert/strict";
 import {openDatabase} from "../adapters/local/database.mjs";
 const built=await build({define:{__LOCAL_CATALOG__:JSON.stringify("[]")},stdin:{contents:
-  'export * from "./lib/bridge"; export * from "./lib/core"; export * from "./lib/session"; export * from "./lib/session-contract"; export * from "./lib/typed"; export * from "./lib/panel";',
+  'export * from "./lib/bridge"; export * from "./lib/core"; export * from "./lib/session"; export * from "./lib/session-contract"; export * from "./lib/typed"; export * from "./lib/claim"; export * from "./lib/panel";',
   resolveDir:process.cwd()},bundle:true,platform:"node",format:"esm",write:false});
 const api=await import("data:text/javascript;base64,"+Buffer.from(built.outputFiles[0].contents).toString("base64"));
 const store=openDatabase(":memory:"),db=store.DB;
@@ -67,5 +67,20 @@ try {
   assert.equal((await panel("owner","clear")).stats.n,0);
   assert.equal((await db.prepare("SELECT count(*) n FROM trial_fts1").first()).n,0);
   assert.equal(await normal(),beforeCount);
+  const prompt="When do vendors on bikes enter Fairhaven?";
+  const notice={id:401,title:"Fairhaven gate",body:"Vendors on bicycles may enter at 07:20."};
+  const check=(...docs)=>api.matchClaim(prompt,docs,docs[0]);
+  const answer=check(notice);
+  assert.equal(answer.quote,notice.body);
+  assert.equal(notice.body.slice(answer.start,answer.end),notice.body);
+  for(const body of ["Vendors may enter at 07:20.","Vendors on bicycles may enter on Fridays at 07:20.",
+    "Vendors on bicycles may not enter at 07:20.","Vendors on bicycles may enter. Staff enter at 07:20."])
+    assert.equal(check({...notice,body}),null);
+  assert.equal(check({...notice,title:"Other gate"}),null);
+  assert.equal(check(notice,{...notice,id:402,body:notice.body.replace("07:20","11:00")}),null);
+  assert.equal(api.matchClaim("When do vendors on bikes enter Fairhaven in summer?",[notice],notice),null);
+  assert.ok(api.gapQuery("When do vendors on bikes enter Fairhaven in summer?",notice).includes("summer"));
+  const cross={id:403,title:"Fairhaven maintenance",body:"冬季は島の北側に到着します。"};
+  assert.equal(api.matchClaim("Which side of the island does Fairhaven reach in winter?",[cross],cross).quote,cross.body);
   console.log("PASS session group, citations, owner, conflict, reference and stale source");
 } finally { store.close() }

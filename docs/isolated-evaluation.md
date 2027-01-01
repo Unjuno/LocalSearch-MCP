@@ -26,3 +26,31 @@ the envelope as an ordinary document.
 - After measurement use `{"panel":0,"op":"clear"}` and confirm n is zero.
   This deletes the caller's evaluation rows for the selected slot only.
   Never overlap clearing, loading and evaluation on a slot.
+
+## Session evaluation criteria
+
+Freeze the document insertion order, panel membership and lookup budget.
+Run paired queries before and after each candidate. Compare the full ranked
+ID sequence, prior proposals and every prior citation, including UTF-16
+offsets. Check new proposals against separate answers outside the index.
+A document label alone cannot certify an answer.
+
+- Complete answer: the requested value or action is correct and covers the
+  requested scope. Count abstentions in the denominator.
+- Evidence support: evaluate the cited text in its source context, including
+  constraints, exceptions and disagreements. Score this independently from
+  whether every requested fact was supplied.
+- Literal fidelity: compare the cited range to the original source. This
+  detects stale offsets, but does not check meaning.
+- Record the number of internal queries separately. The conditional
+  verification pass shares the five-query, twenty-document budget.
+
+The fallback in lib/claim.ts applies only to unresolved, single-role
+requests. The same classifier maps the question and source sentences to
+predicate, object, qualifiers and expected/observed answer forms. It reuses
+the bilingual concept scanner and predicate groups. A heading may supply
+an omitted object. A predicate and value must still be present in the
+supporting sentence. Keep adjacent mandatory restrictions with the quote.
+Ambiguous matches are withheld. This lexical classifier has limited
+vocabulary and cannot rule out unrecognized conditions. Report results on
+new questions separately from those used to extend the classifier.

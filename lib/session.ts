@@ -1,3 +1,4 @@
+import {matchClaim,gapQuery} from "./claim";
 import {typedSentence} from "./typed";
 import {controller,verifyGroup,referenceGap} from "./session-contract";
 import {reviewer} from "./session-fields";
@@ -168,6 +169,20 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  const multi=review.facts.length>1;
  let proposal=blocked?null:multi?review.proposal:original??accepts(review.proposal)??fallback;
  if(!proposal&&!blocked&&!multi&&!conflicts.length)proposal=typedSentence(q,[...pool.values()],top[0]);
+ // Supplementary evidence may veto an answer, but never displaces retrieval results.
+ const deliveredRanking=fill(top);
+ if(!proposal&&!blocked&&!multi&&!conflicts.length&&status!=="conflict"){
+  const extra=trace.length<5?gapQuery(q,top[0]):"";
+  if(extra){
+   await read(extra,"missing-context");
+   review=collect([...pool.values()]);
+  }
+  if(!review.facts.some(f=>f.conflict))proposal=matchClaim(q,[...pool.values()],top[0]);
+  else {
+   conflicts=review.facts.filter(f=>f.conflict).map(f=>f.label);
+   status="conflict";
+  }
+ }
  let {gaps}=verifyGroup(q,pool,review,proposal);
  if(ref&&referenceGap(q,[...pool.values()]))gaps.push({role:ref,reason:"SOURCE_MISSING"});
  if(gaps.some(g=>g.reason==="CONDITION_UNKNOWN"||g.reason==="SOURCE_MISSING"||g.reason==="VERSION_INVALID"||g.reason==="SUPPORT_INCOMPLETE")||
@@ -185,5 +200,5 @@ export async function session<T extends Doc>(q:string,lookup:(q:string)=>Promise
  for(const role of conflicts)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONFLICT"});
  for(const role of missing)if(!gaps.some(g=>g.role===role))gaps.push({role,reason:"CONTEXT_MISSING"});
  if(!proposal&&!gaps.length)gaps.push({role:"回答候補",reason:status==="conflict"?"CONFLICT":"NO_VERIFIED_PROPOSAL"});
- return {routes,gaps,facts:review.facts,promotion,proposal,before,ranked:fill(top),first,trace,status,missing,conflicts,evidence};
+ return {routes,gaps,facts:review.facts,promotion,proposal,before,ranked:deliveredRanking,first,trace,status,missing,conflicts,evidence};
 }
